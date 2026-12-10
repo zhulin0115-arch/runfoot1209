@@ -5,7 +5,7 @@ from runtime_diagnostics import RuntimeDiagnostics, enable_fault_diagnostics, ca
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'flux'),str(ROOT/'scripts/rsl_rl'),str(ROOT/'source/limx_rl_forge'),str(ROOT/'rsl_rl_lib')]
-OUT=ROOT/'outputs/feet10500'
+OUT=ROOT/'logs'/'feet10500'/'manual'
 
 def event(name,**kw):
     record={'event':name,'time':time.time(),**kw}
@@ -149,16 +149,21 @@ class PilotRunner(OnPolicyRunner):
         _diagnostics.heartbeat('ppo_update',completed_updates=self.completed)
         self.current_learning_iteration=10500+self.completed
         env._feet_safety_scale=min(1.0,self.completed/100.0)
-        self.tot_timesteps+=self.num_steps_per_env*self.env.num_envs
+        if not all(torch.isfinite(p).all().item() for p in self.alg.policy.parameters()):
+            raise RuntimeError('Nonfinite policy after PPO update')
+        # Preserve native per-term rewards, losses, episode length, FPS and TB.
+        # The base logger owns timestep/time accounting: do not increment twice.
+        super().log(locs,**kwargs)
+        self.writer.add_scalar('Pilot/reward_scale',env._feet_safety_scale,locs['it'])
+        self.writer.flush()
         row={'update':self.completed,'samples':self.tot_timesteps,'reward_scale':env._feet_safety_scale,
              'learning_rate':self.alg.learning_rate,'collection_s':locs['collection_time'],'learn_s':locs['learn_time']}
         for k,v in locs['loss_dict'].items(): row['loss/'+k]=float(v)
         if locs['rewbuffer']: row['mean_episode_reward']=float(sum(locs['rewbuffer'])/len(locs['rewbuffer']))
-        if not all(torch.isfinite(p).all().item() for p in self.alg.policy.parameters()):
-            raise RuntimeError('Nonfinite policy after PPO update')
+        if locs['lenbuffer']: row['mean_episode_length']=float(sum(locs['lenbuffer'])/len(locs['lenbuffer']))
         with (OUT/'updates.jsonl').open('a') as f: f.write(json.dumps(row)+'\n')
+        event('training_update_completed',**row)
         if self.completed==1 or self.completed%25==0:
-            event('training_update_completed',**row)
             self.save(str(OUT/'latest.pt'))
         if time.time()>=self.train_deadline:
             self.save(str(OUT/'latest.pt'))
@@ -269,6 +274,15 @@ try:
     except StopPilot: event('training_soft_deadline_reached')
     runner.save(str(OUT/'final_checkpoint.pt'))
     event('checkpoint_saved',updates=runner.completed,bytes=(OUT/'final_checkpoint.pt').stat().st_size)
+    # Match the example's native model_<iteration>.pt layout, including when
+    # StopPilot bypasses OnPolicyRunner.learn's normal final-save statement.
+    # This records a local candidate, never a claim that the SDK uploaded it.
+    platform_checkpoint=Path(runner.log_dir)/f'model_{runner.current_learning_iteration}.pt'
+    runner.save(str(platform_checkpoint))
+    event('platform_checkpoint_local_saved',iteration=runner.current_learning_iteration,
+          bytes=platform_checkpoint.stat().st_size,
+          sha256=hashlib.sha256(platform_checkpoint.read_bytes()).hexdigest(),
+          platform_download_verified=False)
     evaluate('finetuned')
     assert hashlib.sha256(checkpoint.read_bytes()).hexdigest()==before
     final=torch.load(OUT/'final_checkpoint.pt',map_location='cpu',weights_only=True)

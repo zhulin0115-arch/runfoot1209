@@ -1,7 +1,8 @@
-"""Bounded4096env pilot with selected /personal input and closed-file outputs.
+"""Local, unverified native-collection candidate; not a delivery guarantee.
 
-Only use on the user's selected Volcengine personal-storage mount. A successful
-local write is not proof that platform writeback has completed.
+Keep generated outputs in the repository logs tree, as in the working example.
+Keep byte-verified extracted inputs outside that tree to avoid registering the
+baseline as a new result. Local saves still require platform download acceptance.
 """
 import argparse,hashlib,json,os,re,signal,subprocess,sys,tarfile,time
 from pathlib import Path
@@ -11,7 +12,8 @@ from runtime_diagnostics import (RuntimeDiagnostics, LogMirror, WorkerInterrupte
 
 ROOT=Path(__file__).resolve().parents[1]
 INPUT=Path('/personal/pilot-inputs.tar.gz')
-OUTPUT_ROOT=Path('/personal/feet10500')
+OUTPUT_ROOT=ROOT/'logs'/'feet10500'
+INPUT_CACHE_ROOT=Path('/personal/feet10500-inputs')
 ARCHIVE_SHA='3c17260db38b9895f5fdc1fd2ecd17b8cb2937e120b1e3d2176a915b7221e72b'
 CHECKPOINT_SHA='0b3857ecd95a59e720b56645081dbcf2e023fbf3ce977c80cdd6e63492893b5a'
 START=time.time();DEADLINE=START+2400
@@ -95,7 +97,8 @@ def main():
         event('source_verified',revision=revision)
         phase='input_verification'
         event('input_verification_started')
-        inputs=ROOT/'verified-personal-inputs'
+        inputs=INPUT_CACHE_ROOT/a.task_id
+        inputs.parent.mkdir(parents=True,exist_ok=True)
         count=unpack_verified(INPUT,inputs)
         assets=ROOT/'humanoid-description'
         if assets.exists() or assets.is_symlink(): raise RuntimeError('Unexpected existing robot assets')
