@@ -5,7 +5,7 @@ from runtime_diagnostics import RuntimeDiagnostics, enable_fault_diagnostics, ca
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'flux'),str(ROOT/'scripts/rsl_rl'),str(ROOT/'source/limx_rl_forge'),str(ROOT/'rsl_rl_lib')]
-OUT=ROOT/'outputs/feet10500'
+OUT=ROOT/'logs'/'feet10500'/'manual'
 
 def event(name,**kw):
     record={'event':name,'time':time.time(),**kw}
@@ -18,8 +18,12 @@ parser.add_argument('--input-dir',required=True)
 parser.add_argument('--worker-deadline',required=True,type=float)
 parser.add_argument('--num-envs',default=4096,type=int,choices=[4096])
 parser.add_argument('--output-dir',type=Path,default=OUT)
+parser.add_argument('--smoke-two-updates',action='store_true')
+parser.add_argument('--baseline-eval',action='store_true')
 AppLauncher.add_app_launcher_args(parser)
 args=parser.parse_args()
+if args.baseline_eval and args.smoke_two_updates:
+    raise RuntimeError('Baseline evaluation cannot run training smoke')
 OUT=args.output_dir.resolve()
 OUT.mkdir(parents=True,exist_ok=True)
 _diagnostics=RuntimeDiagnostics(event)
@@ -149,16 +153,21 @@ class PilotRunner(OnPolicyRunner):
         _diagnostics.heartbeat('ppo_update',completed_updates=self.completed)
         self.current_learning_iteration=10500+self.completed
         env._feet_safety_scale=min(1.0,self.completed/100.0)
-        self.tot_timesteps+=self.num_steps_per_env*self.env.num_envs
+        if not all(torch.isfinite(p).all().item() for p in self.alg.policy.parameters()):
+            raise RuntimeError('Nonfinite policy after PPO update')
+        # Preserve native per-term rewards, losses, episode length, FPS and TB.
+        # The base logger owns timestep/time accounting: do not increment twice.
+        super().log(locs,**kwargs)
+        self.writer.add_scalar('Pilot/reward_scale',env._feet_safety_scale,locs['it'])
+        self.writer.flush()
         row={'update':self.completed,'samples':self.tot_timesteps,'reward_scale':env._feet_safety_scale,
              'learning_rate':self.alg.learning_rate,'collection_s':locs['collection_time'],'learn_s':locs['learn_time']}
         for k,v in locs['loss_dict'].items(): row['loss/'+k]=float(v)
         if locs['rewbuffer']: row['mean_episode_reward']=float(sum(locs['rewbuffer'])/len(locs['rewbuffer']))
-        if not all(torch.isfinite(p).all().item() for p in self.alg.policy.parameters()):
-            raise RuntimeError('Nonfinite policy after PPO update')
+        if locs['lenbuffer']: row['mean_episode_length']=float(sum(locs['lenbuffer'])/len(locs['lenbuffer']))
         with (OUT/'updates.jsonl').open('a') as f: f.write(json.dumps(row)+'\n')
+        event('training_update_completed',**row)
         if self.completed==1 or self.completed%25==0:
-            event('training_update_completed',**row)
             self.save(str(OUT/'latest.pt'))
         if time.time()>=self.train_deadline:
             self.save(str(OUT/'latest.pt'))
@@ -255,6 +264,34 @@ def evaluate(label):
         _diagnostics.mark('evaluation_scope_exit',phase=label)
     return results
 
+if args.baseline_eval:
+    try:
+        from baseline_evaluation import run_baseline_evaluation
+        from torch.utils.tensorboard import SummaryWriter
+        run_baseline_evaluation(runner=runner,evaluate=evaluate,out=OUT,
+                                checkpoint=checkpoint,expected_input_sha=before,
+                                worker_deadline=args.worker_deadline,event=event,
+                                writer_factory=lambda: SummaryWriter(log_dir=str(OUT/'baseline_eval')))
+    finally:
+        capture_active_exception(event,OUT,scope='baseline_evaluation_before_simulator_close')
+        _diagnostics.mark('simulator_closing')
+        raw.close()
+        app.close()
+    raise SystemExit(0)
+
+if args.smoke_two_updates:
+    try:
+        from training_smoke import run_two_update_smoke
+        run_two_update_smoke(runner=runner,wrapped=wrapped,env=env,out=OUT,
+                             checkpoint=checkpoint,expected_input_sha=before,
+                             worker_deadline=args.worker_deadline,event=event)
+    finally:
+        capture_active_exception(event,OUT,scope='smoke_before_simulator_close')
+        _diagnostics.mark('simulator_closing')
+        raw.close()
+        app.close()
+    raise SystemExit(0)
+
 try:
     evaluate('baseline10500')
     _diagnostics.mark('baseline_all_speeds_completed')
@@ -269,6 +306,15 @@ try:
     except StopPilot: event('training_soft_deadline_reached')
     runner.save(str(OUT/'final_checkpoint.pt'))
     event('checkpoint_saved',updates=runner.completed,bytes=(OUT/'final_checkpoint.pt').stat().st_size)
+    # Match the example's native model_<iteration>.pt layout, including when
+    # StopPilot bypasses OnPolicyRunner.learn's normal final-save statement.
+    # This records a local candidate, never a claim that the SDK uploaded it.
+    platform_checkpoint=Path(runner.log_dir)/f'model_{runner.current_learning_iteration}.pt'
+    runner.save(str(platform_checkpoint))
+    event('platform_checkpoint_local_saved',iteration=runner.current_learning_iteration,
+          bytes=platform_checkpoint.stat().st_size,
+          sha256=hashlib.sha256(platform_checkpoint.read_bytes()).hexdigest(),
+          platform_download_verified=False)
     evaluate('finetuned')
     assert hashlib.sha256(checkpoint.read_bytes()).hexdigest()==before
     final=torch.load(OUT/'final_checkpoint.pt',map_location='cpu',weights_only=True)

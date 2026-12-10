@@ -1,7 +1,8 @@
-"""Bounded4096env pilot with selected /personal input and closed-file outputs.
+"""Local, unverified native-collection candidate; not a delivery guarantee.
 
-Only use on the user's selected Volcengine personal-storage mount. A successful
-local write is not proof that platform writeback has completed.
+Keep generated outputs in the repository logs tree, as in the working example.
+Keep byte-verified extracted inputs outside that tree to avoid registering the
+baseline as a new result. Local saves still require platform download acceptance.
 """
 import argparse,hashlib,json,os,re,signal,subprocess,sys,tarfile,time
 from pathlib import Path
@@ -11,7 +12,8 @@ from runtime_diagnostics import (RuntimeDiagnostics, LogMirror, WorkerInterrupte
 
 ROOT=Path(__file__).resolve().parents[1]
 INPUT=Path('/personal/pilot-inputs.tar.gz')
-OUTPUT_ROOT=Path('/personal/feet10500')
+OUTPUT_ROOT=ROOT/'logs'/'feet10500'
+INPUT_CACHE_ROOT=Path('/personal/feet10500-inputs')
 ARCHIVE_SHA='3c17260db38b9895f5fdc1fd2ecd17b8cb2937e120b1e3d2176a915b7221e72b'
 CHECKPOINT_SHA='0b3857ecd95a59e720b56645081dbcf2e023fbf3ce977c80cdd6e63492893b5a'
 START=time.time();DEADLINE=START+2400
@@ -59,7 +61,13 @@ def main():
     parser.add_argument('--expected-commit',required=True)
     parser.add_argument('--task-id',required=True)
     parser.add_argument('--num-envs',type=int,choices=[4096],default=4096)
+    parser.add_argument('--smoke-two-updates',action='store_true')
+    parser.add_argument('--baseline-eval',action='store_true')
     a=parser.parse_args()
+    if a.baseline_eval and a.smoke_two_updates:
+        raise RuntimeError('Baseline evaluation cannot run training smoke')
+    worker_seconds=900 if (a.smoke_two_updates or a.baseline_eval) else 2400
+    worker_deadline=START+worker_seconds
     if not re.fullmatch(r'TASK_\d{8}_\d+',a.task_id): raise RuntimeError('Invalid task identity')
     if not re.fullmatch(r'[0-9a-f]{40}',a.expected_commit): raise RuntimeError('Invalid source identity')
     out=None;phase='input_access'
@@ -68,7 +76,7 @@ def main():
     def status(**kw):
         if out is None: return
         with (out/'worker-status.json').open('w') as f:
-            json.dump({'task_id':a.task_id,'num_envs':a.num_envs,'gpu_count':1,'worker_hard_seconds':2400,
+            json.dump({'task_id':a.task_id,'num_envs':a.num_envs,'gpu_count':1,'worker_hard_seconds':worker_seconds,
                        'elapsed_s':round(time.time()-START,2),**kw},f,indent=2)
     child=None;success=False
     diagnostics=RuntimeDiagnostics(event)
@@ -78,12 +86,12 @@ def main():
         if child is not None and child.poll() is None: os.killpg(child.pid,signal.SIGKILL)
         status(success=False,stage='worker_hard_deadline')
         event('worker_hard_deadline');os._exit(124)
-    signal.signal(signal.SIGALRM,hard_stop);signal.alarm(2400)
+    signal.signal(signal.SIGALRM,hard_stop);signal.alarm(worker_seconds)
     try:
         event('personal_input_check',input=str(INPUT))
         if not INPUT.is_file(): raise RuntimeError('Selected /personal input is not accessible')
         phase='output_creation'
-        candidate=OUTPUT_ROOT/a.task_id
+        candidate=(ROOT/'logs'/'training_smoke' if a.smoke_two_updates else OUTPUT_ROOT)/a.task_id
         candidate.mkdir(mode=0o700,parents=True,exist_ok=False)
         out=candidate
         status(success=False,stage='preflight')
@@ -95,7 +103,8 @@ def main():
         event('source_verified',revision=revision)
         phase='input_verification'
         event('input_verification_started')
-        inputs=ROOT/'verified-personal-inputs'
+        inputs=INPUT_CACHE_ROOT/a.task_id
+        inputs.parent.mkdir(parents=True,exist_ok=True)
         count=unpack_verified(INPUT,inputs)
         assets=ROOT/'humanoid-description'
         if assets.exists() or assets.is_symlink(): raise RuntimeError('Unexpected existing robot assets')
@@ -109,7 +118,11 @@ def main():
         env.update(PYTHONUNBUFFERED='1',WANDB_MODE='disabled',ACCEPT_EULA='Y',PRIVACY_CONSENT='N')
         env['PYTHONPATH']=os.pathsep.join([str(ROOT/'source/limx_rl_forge'),str(ROOT/'rsl_rl_lib'),str(ROOT/'flux'),env.get('PYTHONPATH','')])
         command=[launcher,'-u',str(ROOT/'flux/pilot.py'),'--input-dir',str(inputs),'--output-dir',str(out),
-                 '--worker-deadline',str(DEADLINE),'--num-envs',str(a.num_envs),'--headless','--device','cuda:0']
+                 '--worker-deadline',str(worker_deadline),'--num-envs',str(a.num_envs),'--headless','--device','cuda:0']
+        if a.smoke_two_updates:
+            command.append('--smoke-two-updates')
+        if a.baseline_eval:
+            command.append('--baseline-eval')
         log=out/'worker.log';ready=False
         log_mirror=LogMirror(log,event)
         def mirror(final=False):
@@ -123,7 +136,7 @@ def main():
             while child.poll() is None:
                 mirror();now=time.time()
                 diagnostics.heartbeat('child_execution',checkpoint_loaded=ready,child_running=True)
-                if now>DEADLINE-120 or (not ready and now>START+600):
+                if now>worker_deadline-120 or (not ready and now>START+600):
                     event('child_watchdog',stage='worker_reserve' if ready else 'initialization_timeout')
                     os.killpg(child.pid,signal.SIGTERM)
                     try: child.wait(timeout=10)

@@ -155,6 +155,7 @@ class LogMirror:
         self.ready = False
         self.truncated_lines = 0
         self.seen_error_lines = 0
+        self.training_block_lines = None
 
     def _line(self, line):
         position = line.find('{"event":')
@@ -170,6 +171,17 @@ class LogMirror:
                     safe_emit(self.emit, 'child_event_too_large', event_name=str(name)[:100])
             except (ValueError, TypeError):
                 pass
+        # Forward only the native runner's bounded training-summary block,
+        # never arbitrary simulator/SDK stdout. Sanitization remains mandatory.
+        plain = re.sub(r'\x1b\[[0-9;]*m', '', line).strip()
+        if re.fullmatch(r'#{20,}', plain):
+            self.training_block_lines = 0
+        if self.training_block_lines is not None and position < 0:
+            if plain and self.training_block_lines < 120:
+                safe_emit(self.emit, 'training_console_line', line=redact(plain)[:700])
+                self.training_block_lines += 1
+            if plain.startswith('ETA:') or self.training_block_lines >= 120:
+                self.training_block_lines = None
         if ERROR_LINE.search(line):
             self.seen_error_lines += 1
             if self.seen_error_lines <= 40:

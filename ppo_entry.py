@@ -35,6 +35,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--pilot-task", required=True)
     parser.add_argument("--source-revision", required=True)
+    parser.add_argument('--smoke-two-updates',action='store_true')
+    parser.add_argument('--baseline-eval',action='store_true')
     args = parser.parse_args()
     if not re.fullmatch(r"TASK_\d{8}_\d+", args.pilot_task):
         raise RuntimeError("Invalid task identity")
@@ -42,6 +44,12 @@ def main():
         raise RuntimeError("Invalid source identity")
     sys.argv = [str(ROOT / "flux/personal_bootstrap.py"), "--task-id", args.pilot_task,
                 "--expected-commit", args.source_revision, "--num-envs", "4096"]
+    if args.smoke_two_updates:
+        sys.argv.append('--smoke-two-updates')
+    if args.baseline_eval:
+        if args.smoke_two_updates:
+            raise RuntimeError('Baseline evaluation cannot run training smoke')
+        sys.argv.append('--baseline-eval')
     try:
         return bootstrap.main()
     finally:
