@@ -69,6 +69,46 @@ review did not establish `gm-run`'s exact discovery roots, filename handling or
 shutdown upload-drain behavior. Directory alignment is a testable candidate,
 not a guarantee; changing directories cannot recover old worker files.
 
+## Independent verification helper
+
+The read-only `flux/verify_collection_probe.py` verifies a downloaded synthetic
+file against the producer's trusted local receipt: byte count, SHA256, explicit
+synthetic/not-a-policy markers, and the float32 zero tensor's shape and contents.
+It uses `weights_only=True` and loads the exact bytes that were hashed. It has no
+network access or platform task creation logic. It does not establish download
+origin, task registration, or that the producing process has exited; those facts
+must be checked independently against the platform record. A receipt supplied by
+the same untrusted source as a checkpoint is not independent authenticity proof.
+
+For a later separately authorized platform probe, retain the producer's receipt
+from its `collection_probe_local_saved` event or `local-receipt.json`. After the
+producer has exited, independently download the registered file and run:
+
+```bash
+python flux/verify_collection_probe.py \
+  --checkpoint /path/to/downloaded/model_0.pt \
+  --receipt /path/to/trusted/local-receipt.json \
+  --expected-label PROBE_your_unique_label
+```
+
+These are user-supplied paths and a label, not claims about an existing task.
+Success emits `status=file_integrity_verified` but always retains
+`platform_origin_verified=false`. This is only the file-integrity part of the
+acceptance procedure above, never permission to deploy or start full training.
+
+Ten additional offline verifier tests cover successful validation, wrong hash,
+wrong size, wrong label, old training identities, missing synthetic markers,
+nonzero/wrong-shape tensors, and nonzero CLI exit status. Run with:
+
+```bash
+CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+  PYTHONDONTWRITEBYTECODE=1 \
+  python tests/native_collection/test_verify_probe.py
+```
+
+Tests create uniquely named synthetic files under `logs/verifier_cpu_tests/`
+(or `PROBE_TEST_ROOT` if set); they do not publish files or create platform tasks.
+
 ## Review and execution boundaries
 
 This PR does not edit a platform task, choose compute, authorize spend, start
