@@ -1,5 +1,73 @@
 # Native checkpoint collection candidate
 
+## Opt-in real-training smoke mode (offline-tested, NOT platform-accepted)
+
+The existing `ppo_entry.py` now accepts `--smoke-two-updates` and forwards it
+through the bootstrap to the simulator pilot. Omitting the flag preserves the
+default 4096-environment, up-to-500-update training/evaluation path. Whole-module
+AST checks against commit `6a819ffa24c88c40d73a3b76d3702aa29311fb18` guard that
+default after removing only the explicit opt-in additions and deadline aliases.
+
+When explicitly enabled on a NEW, separately identified simulator task:
+
+- Keep 4096 environments, the same model/interface, input hashes, seed, reward
+  terms, PPO implementation and simulator-only pair-contact positive control.
+- Skip the paired three-speed quality evaluations. Request exactly TWO PPO
+  updates, retaining native logging and JSONL update records. A partial update
+  count, a soft timeout, a nonfinite policy or any exception is NOT a pass.
+- Use a separate fresh `logs/training_smoke/<new-task-id>/` output directory.
+  Original input staging and byte/hash verification remain unchanged, outside
+  the output tree. Do not reuse a completed task or its output directory.
+- Set the worker alarm to 900 seconds, retain the 600-second initialization
+  watchdog and 120-second parent reserve, and reserve 180 seconds after the
+  training deadline for saves/cleanup. These are application process limits,
+  NOT a GPU billing cap, platform cancellation guarantee or SDK drain contract.
+- Explicitly save `final_checkpoint.pt` and `train/model_10502.pt`, tagged in
+  `infos` as `smoke_only` / `not_for_deployment`. Read each exact saved byte
+  sequence with `weights_only=True`; verify the iteration, metadata, finite
+  model tensors and exact policy/optimizer state against memory. Record byte
+  count and SHA256 separately per serialization; their hashes may differ.
+- Write `completion.json` only after both local saves verify, exactly two
+  updates finish and the original checkpoint remains unchanged. Local records
+  always keep `platform_download_verified=false`.
+
+Native periodic/intermediate checkpoints may also appear. They are not the
+acceptance target: match the explicit `train/model_10502.pt` receipt and its
+smoke metadata, never simply choose the first registered model.
+
+### Offline validation
+
+With PyTorch installed, run the following from the repository root, using a
+scratch directory for `TMPDIR` if desired:
+
+```bash
+CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+  PYTHONDONTWRITEBYTECODE=1 python tests/native_collection/test_training_smoke.py
+```
+
+The CPU harness uses actual vendor PPO/runner/storage/save method bodies with
+four toy environments and small networks. It requests two updates directly,
+not the older fixture's 500-to-2 test limiter. It replaces Isaac, platform task
+APIs, signals/process launch and the TensorBoard writer. It checks source-entry
+flag forwarding, isolated outputs, default/smoke time limits, default-path AST
+invariance, two-update execution and negative/failure/cleanup cases. This is
+not validation of real simulation, GPU memory use, platform billing or upload.
+
+### Separate platform approval and acceptance remain required
+
+This change creates/starts no platform tasks and merges no code. Before a real
+smoke run, separately confirm the exact commit, NEW task identity, original
+input availability, image, GPU resource, current price/billing unit, spending
+approval and external cancellation/release procedure. Do not silently retry.
+
+After an authorized run exits, verify platform registration on that NEW task,
+independently download the explicitly receipted checkpoint, compare byte count
+and SHA256, and check its iteration, smoke metadata and model/optimizer state
+structure using `weights_only=True`. A local completion record or download URL
+alone is insufficient. Passing proves plumbing only, not policy improvement or
+hardware safety. The earlier accepted SYNTHETIC probe does not accept this new
+mode or its future commit; old-task weights remain unrecovered.
+
 This is an **unverified platform-integration candidate**, based on the exact
 `0cb14aae12b07c394c092b0fe7f9d150b47ce2a4` training branch, not the older default
 branch. It does not recover weights from an already-finished worker.

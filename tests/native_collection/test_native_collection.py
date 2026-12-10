@@ -27,6 +27,7 @@ BOOTSTRAP = REPO/'flux/personal_bootstrap.py'
 sys.path.insert(0, str(FIXTURES))
 import _handoff as handoff
 import _lifecycle as life
+from smoke_default_ast import default_mode_tree
 
 
 def tree(path):
@@ -68,7 +69,7 @@ class NativeCollectionTests(unittest.TestCase):
 
     def test_bootstrap_has_only_the_reviewed_layout_changes(self):
         old=tree(FIXTURES/'bootstrap-062.py')
-        new=tree(BOOTSTRAP)
+        new=default_mode_tree(tree(BOOTSTRAP))
         old.body=old.body[1:]
         new.body=new.body[1:]
         old_out=next(n for n in old.body if isinstance(n,ast.Assign) and ast.unparse(n.targets[0])=='OUTPUT_ROOT')
@@ -93,7 +94,7 @@ class NativeCollectionTests(unittest.TestCase):
 
     def test_pilot_has_only_layout_and_final_native_save_changes_from_logger_candidate(self):
         old=tree(FIXTURES/'logger-candidate-pilot.py')
-        new=tree(PILOT)
+        new=default_mode_tree(tree(PILOT))
         class RestorePilot(ast.NodeTransformer):
             def visit_Assign(self,n):
                 target=ast.unparse(n.targets[0])

@@ -61,7 +61,10 @@ def main():
     parser.add_argument('--expected-commit',required=True)
     parser.add_argument('--task-id',required=True)
     parser.add_argument('--num-envs',type=int,choices=[4096],default=4096)
+    parser.add_argument('--smoke-two-updates',action='store_true')
     a=parser.parse_args()
+    worker_seconds=900 if a.smoke_two_updates else 2400
+    worker_deadline=START+worker_seconds
     if not re.fullmatch(r'TASK_\d{8}_\d+',a.task_id): raise RuntimeError('Invalid task identity')
     if not re.fullmatch(r'[0-9a-f]{40}',a.expected_commit): raise RuntimeError('Invalid source identity')
     out=None;phase='input_access'
@@ -70,7 +73,7 @@ def main():
     def status(**kw):
         if out is None: return
         with (out/'worker-status.json').open('w') as f:
-            json.dump({'task_id':a.task_id,'num_envs':a.num_envs,'gpu_count':1,'worker_hard_seconds':2400,
+            json.dump({'task_id':a.task_id,'num_envs':a.num_envs,'gpu_count':1,'worker_hard_seconds':worker_seconds,
                        'elapsed_s':round(time.time()-START,2),**kw},f,indent=2)
     child=None;success=False
     diagnostics=RuntimeDiagnostics(event)
@@ -80,12 +83,12 @@ def main():
         if child is not None and child.poll() is None: os.killpg(child.pid,signal.SIGKILL)
         status(success=False,stage='worker_hard_deadline')
         event('worker_hard_deadline');os._exit(124)
-    signal.signal(signal.SIGALRM,hard_stop);signal.alarm(2400)
+    signal.signal(signal.SIGALRM,hard_stop);signal.alarm(worker_seconds)
     try:
         event('personal_input_check',input=str(INPUT))
         if not INPUT.is_file(): raise RuntimeError('Selected /personal input is not accessible')
         phase='output_creation'
-        candidate=OUTPUT_ROOT/a.task_id
+        candidate=(ROOT/'logs'/'training_smoke' if a.smoke_two_updates else OUTPUT_ROOT)/a.task_id
         candidate.mkdir(mode=0o700,parents=True,exist_ok=False)
         out=candidate
         status(success=False,stage='preflight')
@@ -112,7 +115,9 @@ def main():
         env.update(PYTHONUNBUFFERED='1',WANDB_MODE='disabled',ACCEPT_EULA='Y',PRIVACY_CONSENT='N')
         env['PYTHONPATH']=os.pathsep.join([str(ROOT/'source/limx_rl_forge'),str(ROOT/'rsl_rl_lib'),str(ROOT/'flux'),env.get('PYTHONPATH','')])
         command=[launcher,'-u',str(ROOT/'flux/pilot.py'),'--input-dir',str(inputs),'--output-dir',str(out),
-                 '--worker-deadline',str(DEADLINE),'--num-envs',str(a.num_envs),'--headless','--device','cuda:0']
+                 '--worker-deadline',str(worker_deadline),'--num-envs',str(a.num_envs),'--headless','--device','cuda:0']
+        if a.smoke_two_updates:
+            command.append('--smoke-two-updates')
         log=out/'worker.log';ready=False
         log_mirror=LogMirror(log,event)
         def mirror(final=False):
@@ -126,7 +131,7 @@ def main():
             while child.poll() is None:
                 mirror();now=time.time()
                 diagnostics.heartbeat('child_execution',checkpoint_loaded=ready,child_running=True)
-                if now>DEADLINE-120 or (not ready and now>START+600):
+                if now>worker_deadline-120 or (not ready and now>START+600):
                     event('child_watchdog',stage='worker_reserve' if ready else 'initialization_timeout')
                     os.killpg(child.pid,signal.SIGTERM)
                     try: child.wait(timeout=10)

@@ -18,6 +18,7 @@ parser.add_argument('--input-dir',required=True)
 parser.add_argument('--worker-deadline',required=True,type=float)
 parser.add_argument('--num-envs',default=4096,type=int,choices=[4096])
 parser.add_argument('--output-dir',type=Path,default=OUT)
+parser.add_argument('--smoke-two-updates',action='store_true')
 AppLauncher.add_app_launcher_args(parser)
 args=parser.parse_args()
 OUT=args.output_dir.resolve()
@@ -259,6 +260,19 @@ def evaluate(label):
         env.event_manager._mode_term_cfgs['interval']=saved_events
         _diagnostics.mark('evaluation_scope_exit',phase=label)
     return results
+
+if args.smoke_two_updates:
+    try:
+        from training_smoke import run_two_update_smoke
+        run_two_update_smoke(runner=runner,wrapped=wrapped,env=env,out=OUT,
+                             checkpoint=checkpoint,expected_input_sha=before,
+                             worker_deadline=args.worker_deadline,event=event)
+    finally:
+        capture_active_exception(event,OUT,scope='smoke_before_simulator_close')
+        _diagnostics.mark('simulator_closing')
+        raw.close()
+        app.close()
+    raise SystemExit(0)
 
 try:
     evaluate('baseline10500')
