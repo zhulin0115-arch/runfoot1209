@@ -5,9 +5,11 @@ test_training_smoke.py; existing native-collection guards also reuse it.
 """
 import ast
 import copy
+from baseline_default_ast import baseline_default_tree
 
 
 def default_mode_tree(tree):
+    tree = baseline_default_tree(tree)
     class DefaultPath(ast.NodeTransformer):
         def visit_If(self, node):
             if ast.unparse(node.test) in ('a.smoke_two_updates', 'args.smoke_two_updates'):

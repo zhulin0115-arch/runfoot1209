@@ -62,8 +62,11 @@ def main():
     parser.add_argument('--task-id',required=True)
     parser.add_argument('--num-envs',type=int,choices=[4096],default=4096)
     parser.add_argument('--smoke-two-updates',action='store_true')
+    parser.add_argument('--baseline-eval',action='store_true')
     a=parser.parse_args()
-    worker_seconds=900 if a.smoke_two_updates else 2400
+    if a.baseline_eval and a.smoke_two_updates:
+        raise RuntimeError('Baseline evaluation cannot run training smoke')
+    worker_seconds=900 if (a.smoke_two_updates or a.baseline_eval) else 2400
     worker_deadline=START+worker_seconds
     if not re.fullmatch(r'TASK_\d{8}_\d+',a.task_id): raise RuntimeError('Invalid task identity')
     if not re.fullmatch(r'[0-9a-f]{40}',a.expected_commit): raise RuntimeError('Invalid source identity')
@@ -118,6 +121,8 @@ def main():
                  '--worker-deadline',str(worker_deadline),'--num-envs',str(a.num_envs),'--headless','--device','cuda:0']
         if a.smoke_two_updates:
             command.append('--smoke-two-updates')
+        if a.baseline_eval:
+            command.append('--baseline-eval')
         log=out/'worker.log';ready=False
         log_mirror=LogMirror(log,event)
         def mirror(final=False):

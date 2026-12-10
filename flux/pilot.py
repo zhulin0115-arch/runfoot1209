@@ -19,8 +19,11 @@ parser.add_argument('--worker-deadline',required=True,type=float)
 parser.add_argument('--num-envs',default=4096,type=int,choices=[4096])
 parser.add_argument('--output-dir',type=Path,default=OUT)
 parser.add_argument('--smoke-two-updates',action='store_true')
+parser.add_argument('--baseline-eval',action='store_true')
 AppLauncher.add_app_launcher_args(parser)
 args=parser.parse_args()
+if args.baseline_eval and args.smoke_two_updates:
+    raise RuntimeError('Baseline evaluation cannot run training smoke')
 OUT=args.output_dir.resolve()
 OUT.mkdir(parents=True,exist_ok=True)
 _diagnostics=RuntimeDiagnostics(event)
@@ -260,6 +263,21 @@ def evaluate(label):
         env.event_manager._mode_term_cfgs['interval']=saved_events
         _diagnostics.mark('evaluation_scope_exit',phase=label)
     return results
+
+if args.baseline_eval:
+    try:
+        from baseline_evaluation import run_baseline_evaluation
+        from torch.utils.tensorboard import SummaryWriter
+        run_baseline_evaluation(runner=runner,evaluate=evaluate,out=OUT,
+                                checkpoint=checkpoint,expected_input_sha=before,
+                                worker_deadline=args.worker_deadline,event=event,
+                                writer_factory=lambda: SummaryWriter(log_dir=str(OUT/'baseline_eval')))
+    finally:
+        capture_active_exception(event,OUT,scope='baseline_evaluation_before_simulator_close')
+        _diagnostics.mark('simulator_closing')
+        raw.close()
+        app.close()
+    raise SystemExit(0)
 
 if args.smoke_two_updates:
     try:
