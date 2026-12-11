@@ -7,6 +7,7 @@ baseline as a new result. Local saves still require platform download acceptance
 import argparse,hashlib,json,os,re,signal,subprocess,sys,tarfile,time
 from pathlib import Path
 from speed_curriculum import RESUME_SHA256, RESUME_BYTES
+from resume_input import verified_checkpoint
 from runtime_diagnostics import (RuntimeDiagnostics, LogMirror, WorkerInterrupted,
     enable_fault_diagnostics, install_worker_signal_handlers,
     restore_worker_signal_handlers, child_exit_details)
@@ -106,11 +107,10 @@ def main():
         count=unpack_verified(INPUT,inputs)
         # Flux's native resume workflow places the selected checkpoint here.
         # No signed URL or additional service credential reaches this script.
-        resume_source=Path('/root')/('speed11000-'+a.task_id)/'model_11000.pt'
-        if not resume_source.is_file():raise RuntimeError('Native Flux resume checkpoint was not delivered')
+        resume_directory=ROOT/'resume11000'
+        event('resume_directory_check',directory=str(resume_directory),exists=resume_directory.is_dir())
+        resume_source,payload=verified_checkpoint(resume_directory,RESUME_BYTES,RESUME_SHA256)
         resume=inputs/'model_11000.pt'
-        if resume_source.stat().st_size!=RESUME_BYTES:raise RuntimeError('Resume checkpoint size mismatch')
-        payload=resume_source.read_bytes()
         if len(payload)!=RESUME_BYTES or hashlib.sha256(payload).hexdigest()!=RESUME_SHA256:
             raise RuntimeError('Resume checkpoint size/SHA256 mismatch')
         with resume.open('xb') as f:f.write(payload)
