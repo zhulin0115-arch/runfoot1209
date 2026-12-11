@@ -5,8 +5,6 @@ Keep byte-verified extracted inputs outside that tree to avoid registering the
 baseline as a new result. Local saves still require platform download acceptance.
 """
 import argparse,hashlib,json,os,re,signal,subprocess,sys,tarfile,time
-from urllib.parse import urlsplit
-from urllib.request import urlopen
 from pathlib import Path
 from speed_curriculum import RESUME_SHA256, RESUME_BYTES
 from runtime_diagnostics import (RuntimeDiagnostics, LogMirror, WorkerInterrupted,
@@ -65,7 +63,6 @@ def main():
     parser.add_argument('--task-id',required=True)
     parser.add_argument('--num-envs',type=int,choices=[4096],default=4096)
     parser.add_argument('--smoke-two-updates',action='store_true')
-    parser.add_argument('--resume-checkpoint-url',required=True)
     a=parser.parse_args()
     worker_seconds=900 if a.smoke_two_updates else 2400
     worker_deadline=START+worker_seconds
@@ -107,17 +104,13 @@ def main():
         inputs=INPUT_CACHE_ROOT/a.task_id
         inputs.parent.mkdir(parents=True,exist_ok=True)
         count=unpack_verified(INPUT,inputs)
-        # Task-scoped download capability is supplied in memory, never committed
-        # to source, copied into diagnostics, or written to a credential file.
-        parts=urlsplit(a.resume_checkpoint_url)
-        if parts.scheme!='https' or parts.hostname!='limx-gradmotion.oss-cn-beijing.aliyuncs.com' or parts.username or parts.password:
-            raise RuntimeError('Resume checkpoint must use the official Flux model host')
+        # Flux's native resume workflow places the selected checkpoint here.
+        # No signed URL or additional service credential reaches this script.
+        resume_source=Path('/root')/('speed11000-'+a.task_id)/'model_11000.pt'
+        if not resume_source.is_file():raise RuntimeError('Native Flux resume checkpoint was not delivered')
         resume=inputs/'model_11000.pt'
-        try:
-            with urlopen(a.resume_checkpoint_url,timeout=45) as response:
-                payload=response.read(RESUME_BYTES+1)
-        except Exception:
-            raise RuntimeError('Resume checkpoint download failed') from None
+        if resume_source.stat().st_size!=RESUME_BYTES:raise RuntimeError('Resume checkpoint size mismatch')
+        payload=resume_source.read_bytes()
         if len(payload)!=RESUME_BYTES or hashlib.sha256(payload).hexdigest()!=RESUME_SHA256:
             raise RuntimeError('Resume checkpoint size/SHA256 mismatch')
         with resume.open('xb') as f:f.write(payload)
