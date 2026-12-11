@@ -14,11 +14,11 @@ from runtime_diagnostics import (RuntimeDiagnostics, LogMirror, WorkerInterrupte
 
 ROOT=Path(__file__).resolve().parents[1]
 INPUT=Path('/personal/pilot-inputs.tar.gz')
-OUTPUT_ROOT=ROOT/'logs'/'speed11000'
+OUTPUT_ROOT=ROOT/'logs'/'speed-evaluation11432'
 INPUT_CACHE_ROOT=Path('/personal/feet10500-inputs')
 ARCHIVE_SHA='3c17260db38b9895f5fdc1fd2ecd17b8cb2937e120b1e3d2176a915b7221e72b'
 CHECKPOINT_SHA='0b3857ecd95a59e720b56645081dbcf2e023fbf3ce977c80cdd6e63492893b5a'
-START=time.time();DEADLINE=START+2400
+START=time.time();DEADLINE=START+1200
 
 def emit_event(name,out=None,**kw):
     """Stdout comes first, even when the selected mount cannot be read/written."""
@@ -65,7 +65,8 @@ def main():
     parser.add_argument('--num-envs',type=int,choices=[4096],default=4096)
     parser.add_argument('--smoke-two-updates',action='store_true')
     a=parser.parse_args()
-    worker_seconds=900 if a.smoke_two_updates else 2400
+    if a.smoke_two_updates:raise RuntimeError('Evaluation-only entry does not support training smoke')
+    worker_seconds=1200
     worker_deadline=START+worker_seconds
     if not re.fullmatch(r'TASK_\d{8}_\d+',a.task_id): raise RuntimeError('Invalid task identity')
     if not re.fullmatch(r'[0-9a-f]{40}',a.expected_commit): raise RuntimeError('Invalid source identity')
@@ -107,14 +108,21 @@ def main():
         count=unpack_verified(INPUT,inputs)
         # Flux's native resume workflow places the selected checkpoint here.
         # No signed URL or additional service credential reaches this script.
-        resume_directory=ROOT/'resume11000'
+        resume_directory=ROOT/'evaluation11432'
         event('resume_directory_check',directory=str(resume_directory),exists=resume_directory.is_dir())
-        resume_source,payload=verified_checkpoint(resume_directory,RESUME_BYTES,RESUME_SHA256)
-        resume=inputs/'model_11000.pt'
-        if len(payload)!=RESUME_BYTES or hashlib.sha256(payload).hexdigest()!=RESUME_SHA256:
-            raise RuntimeError('Resume checkpoint size/SHA256 mismatch')
+        candidate_sha='af900714d39dc8eb7d11d482b509e664779e598478b40251970b58994e875937'
+        resume_source,payload=verified_checkpoint(resume_directory,8183594,candidate_sha)
+        resume=inputs/'model_11432.pt'
         with resume.open('xb') as f:f.write(payload)
-        event('resume_checkpoint_verified',sha256=RESUME_SHA256,bytes=len(payload),iteration=11000)
+        event('resume_checkpoint_verified',sha256=candidate_sha,bytes=len(payload),iteration=11432)
+        baseline=Path('/personal/feet10500-inputs/TASK_20261211_207/model_11000.pt')
+        if baseline.is_symlink() or not baseline.is_file() or baseline.stat().st_size!=RESUME_BYTES:
+            raise RuntimeError('Verified baseline cache unavailable; abort before simulator launch')
+        baseline_bytes=baseline.read_bytes()
+        if hashlib.sha256(baseline_bytes).hexdigest()!=RESUME_SHA256:
+            raise RuntimeError('Paired baseline checkpoint SHA256 mismatch')
+        with (inputs/'model_11000.pt').open('xb') as f:f.write(baseline_bytes)
+        event('baseline_checkpoint_verified',sha256=RESUME_SHA256,bytes=len(baseline_bytes),iteration=11000)
         assets=ROOT/'humanoid-description'
         if assets.exists() or assets.is_symlink(): raise RuntimeError('Unexpected existing robot assets')
         assets.symlink_to(inputs/'humanoid-description',target_is_directory=True)
@@ -126,7 +134,7 @@ def main():
         env=os.environ.copy()
         env.update(PYTHONUNBUFFERED='1',WANDB_MODE='disabled',ACCEPT_EULA='Y',PRIVACY_CONSENT='N')
         env['PYTHONPATH']=os.pathsep.join([str(ROOT/'source/limx_rl_forge'),str(ROOT/'rsl_rl_lib'),str(ROOT/'flux'),env.get('PYTHONPATH','')])
-        command=[launcher,'-u',str(ROOT/'flux/pilot.py'),'--input-dir',str(inputs),'--output-dir',str(out),
+        command=[launcher,'-u',str(ROOT/'flux/evaluation_worker.py'),'--input-dir',str(inputs),'--output-dir',str(out),
                  '--worker-deadline',str(worker_deadline),'--num-envs',str(a.num_envs),'--headless','--device','cuda:0']
         if a.smoke_two_updates:
             command.append('--smoke-two-updates')
@@ -136,7 +144,7 @@ def main():
             nonlocal ready
             ready=log_mirror.poll(final=final) or ready
         status(success=False,stage='initializing_simulator')
-        event('training_child_starting',num_envs=a.num_envs,device='cuda:0')
+        event('evaluation_child_starting',num_envs=a.num_envs,device='cuda:0',training_updates=0)
         with log.open('x') as f:
             child=subprocess.Popen(command,cwd=ROOT,env=env,stdout=f,stderr=subprocess.STDOUT,start_new_session=True)
             phase='child_execution'
@@ -155,7 +163,7 @@ def main():
         success=child.returncode==0 and (out/'completion.json').is_file()
         if hashlib.sha256(INPUT.read_bytes()).hexdigest()!=ARCHIVE_SHA: raise RuntimeError('Original input changed')
         status(success=success,stage='completed' if success else 'child_failed',child_exit_code=child.returncode,revision=revision)
-        event('training_process_exited',exit_code=child.returncode,success=success)
+        event('evaluation_process_exited',exit_code=child.returncode,success=success,training_updates=0)
     except (Exception,WorkerInterrupted) as exc:
         if child is not None and child.poll() is None: os.killpg(child.pid,signal.SIGKILL);child.wait(timeout=5)
         if child is not None and child.returncode is not None:
