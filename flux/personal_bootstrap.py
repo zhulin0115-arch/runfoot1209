@@ -8,6 +8,7 @@ import argparse,hashlib,json,os,re,signal,subprocess,sys,tarfile,time
 from pathlib import Path
 from speed_curriculum import RESUME_SHA256, RESUME_BYTES
 from resume_input import verified_checkpoint
+from checkpoint_delivery import deliver_checkpoints, load_manifest
 from runtime_diagnostics import (RuntimeDiagnostics, LogMirror, WorkerInterrupted,
     enable_fault_diagnostics, install_worker_signal_handlers,
     restore_worker_signal_handlers, child_exit_details)
@@ -62,6 +63,7 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--expected-commit',required=True)
     parser.add_argument('--task-id',required=True)
+    parser.add_argument('--checkpoint-manifest-url',required=True)
     parser.add_argument('--num-envs',type=int,choices=[4096],default=4096)
     parser.add_argument('--smoke-two-updates',action='store_true')
     a=parser.parse_args()
@@ -112,17 +114,10 @@ def main():
         event('resume_directory_check',directory=str(resume_directory),exists=resume_directory.is_dir())
         candidate_sha='af900714d39dc8eb7d11d482b509e664779e598478b40251970b58994e875937'
         resume_source,payload=verified_checkpoint(resume_directory,8183594,candidate_sha)
-        resume=inputs/'model_11432.pt'
-        with resume.open('xb') as f:f.write(payload)
         event('resume_checkpoint_verified',sha256=candidate_sha,bytes=len(payload),iteration=11432)
-        baseline=Path('/personal/feet10500-inputs/TASK_20261211_207/model_11000.pt')
-        if baseline.is_symlink() or not baseline.is_file() or baseline.stat().st_size!=RESUME_BYTES:
-            raise RuntimeError('Verified baseline cache unavailable; abort before simulator launch')
-        baseline_bytes=baseline.read_bytes()
-        if hashlib.sha256(baseline_bytes).hexdigest()!=RESUME_SHA256:
-            raise RuntimeError('Paired baseline checkpoint SHA256 mismatch')
-        with (inputs/'model_11000.pt').open('xb') as f:f.write(baseline_bytes)
-        event('baseline_checkpoint_verified',sha256=RESUME_SHA256,bytes=len(baseline_bytes),iteration=11000)
+        manifest=load_manifest(a.checkpoint_manifest_url)
+        deliver_checkpoints(manifest,inputs,event=event)
+        event('baseline_checkpoint_verified',sha256=RESUME_SHA256,bytes=RESUME_BYTES,iteration=11000)
         assets=ROOT/'humanoid-description'
         if assets.exists() or assets.is_symlink(): raise RuntimeError('Unexpected existing robot assets')
         assets.symlink_to(inputs/'humanoid-description',target_is_directory=True)
