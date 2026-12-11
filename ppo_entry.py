@@ -36,13 +36,17 @@ def main():
     parser.add_argument("--pilot-task", required=True)
     parser.add_argument("--source-revision", required=True)
     parser.add_argument('--smoke-two-updates',action='store_true')
+    parser.add_argument('--resume-checkpoint-url',required=True)
     args = parser.parse_args()
+    if args.smoke_two_updates:
+        raise RuntimeError('This bounded continuation entry does not support the original-policy smoke mode')
     if not re.fullmatch(r"TASK_\d{8}_\d+", args.pilot_task):
         raise RuntimeError("Invalid task identity")
     if not re.fullmatch(r"[0-9a-f]{40}", args.source_revision):
         raise RuntimeError("Invalid source identity")
     sys.argv = [str(ROOT / "flux/personal_bootstrap.py"), "--task-id", args.pilot_task,
-                "--expected-commit", args.source_revision, "--num-envs", "4096"]
+                "--expected-commit", args.source_revision, "--num-envs", "4096",
+                "--resume-checkpoint-url", args.resume_checkpoint_url]
     if args.smoke_two_updates:
         sys.argv.append('--smoke-two-updates')
     try:

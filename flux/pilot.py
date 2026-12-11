@@ -41,6 +41,8 @@ import limx_rl_forge.tasks
 from wrappers import LimxDrlEnvWrapper
 from rsl_rl.runners import OnPolicyRunner
 import feet_safety as safety
+from speed_curriculum import START_ITERATION, MAX_UPDATES, RESUME_SHA256, apply_curriculum
+from transition_evaluation import evaluate_transitions
 
 torch.set_num_threads(4)
 torch.manual_seed(42)
@@ -85,7 +87,7 @@ for name in ['left_ankle_roll_link','right_ankle_roll_link']:
     if len(idx)!=1: raise RuntimeError('Ambiguous foot mapping')
     ids.extend(idx)
 env._feet_safety_ids=ids
-env._feet_safety_scale=0.0
+env._feet_safety_scale=1.0
 
 # Measure a conservative local collision envelope from the ACTUAL loaded USD.
 from foot_geometry import collision_envelope
@@ -134,9 +136,9 @@ for angle in torch.linspace(0.,0.45,61).tolist():
 if peak_pair<=1.0: raise RuntimeError('Pair-force positive control failed; no training on unvalidated self-contact signal')
 event('pair_contact_positive_control_passed',peak_filtered_pair_force_N=peak_pair,probe='elevated simulator-only hip-roll sweep')
 wrapped.reset()
-checkpoint=Path(args.input_dir)/'model_10500.pt'
+checkpoint=Path(args.input_dir)/'model_11000.pt'
 before=hashlib.sha256(checkpoint.read_bytes()).hexdigest()
-if before!='0b3857ecd95a59e720b56645081dbcf2e023fbf3ce977c80cdd6e63492893b5a':
+if before!=RESUME_SHA256:
     raise RuntimeError('Wrong baseline checkpoint')
 train_cfg=agent.to_dict()
 train_cfg.update(logger='tensorboard',save_interval=50,device='cuda:0',empirical_normalization=False)
@@ -146,19 +148,27 @@ class StopPilot(Exception): pass
 
 class PilotRunner(OnPolicyRunner):
     def log(self,locs,**kwargs):
-        self.completed=locs['it']-10500+1
+        self.completed=locs['it']-START_ITERATION+1
         _diagnostics.heartbeat('ppo_update',completed_updates=self.completed)
-        self.current_learning_iteration=10500+self.completed
-        env._feet_safety_scale=min(1.0,self.completed/100.0)
+        self.current_learning_iteration=START_ITERATION+self.completed
+        env._feet_safety_scale=1.0
+        limit,changed=apply_curriculum(env.command_manager.get_term('base_velocity'),self.completed)
+        if changed:
+            event('speed_curriculum_stage_changed',completed_updates=self.completed,max_forward_command=limit)
         if not all(torch.isfinite(p).all().item() for p in self.alg.policy.parameters()):
             raise RuntimeError('Nonfinite policy after PPO update')
         # Preserve native per-term rewards, losses, episode length, FPS and TB.
         # The base logger owns timestep/time accounting: do not increment twice.
         super().log(locs,**kwargs)
         self.writer.add_scalar('Pilot/reward_scale',env._feet_safety_scale,locs['it'])
+        self.writer.add_scalar('Pilot/max_forward_command_mps',limit,locs['it'])
         self.writer.flush()
         row={'update':self.completed,'samples':self.tot_timesteps,'reward_scale':env._feet_safety_scale,
-             'learning_rate':self.alg.learning_rate,'collection_s':locs['collection_time'],'learn_s':locs['learn_time']}
+             'learning_rate':self.alg.learning_rate,'collection_s':locs['collection_time'],'learn_s':locs['learn_time'],
+             'max_forward_command_mps':limit}
+        sampled=env.command_manager.get_term('base_velocity').vel_command_b[:,0]
+        row['max_sampled_forward_command_mps']=float(sampled.max())
+        row['fraction_commands_above_2p5']=float((sampled>2.5).float().mean())
         for k,v in locs['loss_dict'].items(): row['loss/'+k]=float(v)
         if locs['rewbuffer']: row['mean_episode_reward']=float(sum(locs['rewbuffer'])/len(locs['rewbuffer']))
         if locs['lenbuffer']: row['mean_episode_length']=float(sum(locs['lenbuffer'])/len(locs['lenbuffer']))
@@ -175,11 +185,12 @@ runner.completed=0
 runner.logger_type='tensorboard'
 # Avoid the original runner.load(weights_only=False) path.
 loaded=torch.load(checkpoint,map_location='cuda:0',weights_only=True)
+if loaded.get('iter')!=START_ITERATION:raise RuntimeError('Resume iteration mismatch')
 runner.alg.policy.load_state_dict(loaded['model_state_dict'],strict=True)
 runner.alg.optimizer.load_state_dict(loaded['optimizer_state_dict'])
 for g in runner.alg.optimizer.param_groups: g['lr']=1e-5
 runner.alg.learning_rate=1e-5
-runner.current_learning_iteration=10500
+runner.current_learning_iteration=START_ITERATION
 for k,v in runner.alg.policy.state_dict().items():
     if not torch.equal(v,loaded['model_state_dict'][k]): raise RuntimeError('Checkpoint not fully loaded')
 del loaded
@@ -208,7 +219,7 @@ def evaluate(label):
             _diagnostics.mark('evaluation_buffers_begin',phase=label,command_mps=speed)
             active=torch.ones(args.num_envs,dtype=torch.bool,device=env.device)
             last=torch.zeros_like(active)
-            count=0; contact_samples=0; survived=0; vx=0.; tilt=0.; tilt_sq=0.; height=0.; height_sq=0.; min_gap=100.; n=0
+            count=0; contact_samples=0; survived=0; vx=0.; speed_abs_error=0.; yaw_rate_abs_error=0.; tilt=0.; tilt_sq=0.; height=0.; height_sq=0.; min_gap=100.; n=0
             dt=env.step_dt
             _diagnostics.mark('evaluation_buffers_complete',phase=label,command_mps=speed)
             # Eight-second ramp plus ten-second measurement; flat-terrain scene is unchanged.
@@ -237,6 +248,8 @@ def evaluate(label):
                     if active.any():
                         min_gap=min(min_gap,float(gap[active].min()))
                         vx+=float(robot.data.root_lin_vel_b[active,0].sum())
+                        speed_abs_error+=float((robot.data.root_lin_vel_b[active,0]-speed).abs().sum())
+                        yaw_rate_abs_error+=float(robot.data.root_ang_vel_b[active,2].abs().sum())
                         grav=robot.data.projected_gravity_b[active]
                         tilts=torch.acos((-grav[:,2]).clamp(-1,1))
                         heights=robot.data.root_pos_w[active,2]-env.scene.env_origins[active,2]
@@ -246,6 +259,8 @@ def evaluate(label):
             survived=int(active.sum())
             row={'phase':label,'command_mps':speed,'num_envs':args.num_envs,'survived_18s':survived,
                  'terminated_or_truncated_18s':args.num_envs-survived,'mean_vx_survivor_samples':vx/max(1,n),
+                 'mean_abs_speed_error_survivor_samples':speed_abs_error/max(1,n),
+                 'mean_abs_yaw_rate_error_survivor_samples':yaw_rate_abs_error/max(1,n),
                  'mean_tilt_rad_survivor_samples':tilt/max(1,n),'min_collision_envelope_sat_gap_m':min_gap if n else None,
                  'tilt_std_rad_survivor_samples':max(0.,tilt_sq/max(1,n)-(tilt/max(1,n))**2)**0.5,
                  'height_std_m_survivor_samples':max(0.,height_sq/max(1,n)-(height/max(1,n))**2)**0.5,
@@ -275,16 +290,20 @@ if args.smoke_two_updates:
     raise SystemExit(0)
 
 try:
-    evaluate('baseline10500')
+    evaluate('baseline11000')
+    evaluate_transitions(runner=runner,wrapped=wrapped,env=env,robot=robot,
+                         event=event,out=OUT,worker_deadline=args.worker_deadline,label='baseline11000')
     _diagnostics.mark('baseline_all_speeds_completed')
     # Reset seed/RNG and command state after evaluation before the real PPO trial.
     torch.manual_seed(42); env.seed(42); wrapped.reset()
     command=env.command_manager.get_term('base_velocity')
     command.reset(torch.arange(args.num_envs,device=env.device))
-    runner.train_deadline=min(time.time()+1500,args.worker_deadline-300)
+    runner.train_deadline=min(time.time()+1500,args.worker_deadline-800)
     if runner.train_deadline-time.time()<90: raise RuntimeError('No meaningful training time left after preflight')
-    event('training_started',num_envs=args.num_envs,max_updates=500,soft_deadline=runner.train_deadline)
-    try: runner.learn(num_learning_iterations=500,init_at_random_ep_len=True)
+    event('training_started',num_envs=args.num_envs,max_updates=MAX_UPDATES,soft_deadline=runner.train_deadline,
+          start_iteration=START_ITERATION,reward_scale=env._feet_safety_scale,
+          curriculum=[{'updates':[1,100],'max_vx':2.5},{'updates':[101,250],'max_vx':2.85},{'updates':[251,500],'max_vx':3.25}])
+    try: runner.learn(num_learning_iterations=MAX_UPDATES,init_at_random_ep_len=True)
     except StopPilot: event('training_soft_deadline_reached')
     runner.save(str(OUT/'final_checkpoint.pt'))
     event('checkpoint_saved',updates=runner.completed,bytes=(OUT/'final_checkpoint.pt').stat().st_size)
@@ -298,6 +317,8 @@ try:
           sha256=hashlib.sha256(platform_checkpoint.read_bytes()).hexdigest(),
           platform_download_verified=False)
     evaluate('finetuned')
+    evaluate_transitions(runner=runner,wrapped=wrapped,env=env,robot=robot,
+                         event=event,out=OUT,worker_deadline=args.worker_deadline,label='finetuned')
     assert hashlib.sha256(checkpoint.read_bytes()).hexdigest()==before
     final=torch.load(OUT/'final_checkpoint.pt',map_location='cpu',weights_only=True)
     assert all(torch.isfinite(v).all().item() for v in final['model_state_dict'].values())
