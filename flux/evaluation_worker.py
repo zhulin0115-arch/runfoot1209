@@ -149,7 +149,7 @@ try:
         event('checkpoint_loaded',phase=label,iteration=iteration,sha256=sha,training_updates=0)
         for speed in SPEEDS:
             speeds.append(evaluate_straight(runner=runner,wrapped=wrapped,env=env,robot=robot,event=event,
-                out=OUT,worker_deadline=args.worker_deadline,label=label,speed=speed))
+                out=OUT,worker_deadline=args.worker_deadline,label=label,speed=speed,heading_hold=True))
         for k,v in runner.alg.policy.state_dict().items():
             if not torch.equal(v,loaded['model_state_dict'][k]):raise RuntimeError('Policy mutated during evaluation')
         del loaded

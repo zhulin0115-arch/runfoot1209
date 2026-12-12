@@ -1,6 +1,7 @@
 """Read-only initial-heading-relative straight-path telemetry (z-up, left +y)."""
 import gzip,json,math,time
 import torch
+from heading_hold_evaluation import InitialHeadingHold,HEADING_KP,MAX_YAW_RATE
 from evaluation_contract import validate_horizon,done_causes,trajectory_summary
 from staged_input_verification import sha256_file
 
@@ -87,7 +88,7 @@ class StraightTracker:
             'left_measurement_fraction':self.left_samples/den,'right_measurement_fraction':self.right_samples/den}
         return {name:v.detach().cpu().tolist() for name,v in tensors.items()}
 
-def evaluate_straight(*,runner,wrapped,env,robot,event,out,worker_deadline,label,speed):
+def evaluate_straight(*,runner,wrapped,env,robot,event,out,worker_deadline,label,speed,heading_hold=False):
     timing=validate_horizon(env,TOTAL_SECONDS)
     if speed not in SPEEDS:raise RuntimeError('Unsupported straight-line test speed')
     if time.time()>worker_deadline-200:raise RuntimeError('Insufficient straight-line evaluation reserve')
@@ -97,6 +98,7 @@ def evaluate_straight(*,runner,wrapped,env,robot,event,out,worker_deadline,label
     try:
         torch.manual_seed(SEED);env.seed(SEED);observation,_=wrapped.reset()
         tracker=StraightTracker(robot.data.root_pos_w,robot.data.root_quat_w)
+        hold=InitialHeadingHold(tracker.heading0) if heading_hold else None
         active=torch.ones(env.num_envs,dtype=torch.bool,device=env.device)
         terminated=0;truncated=0;trace=[]
         for i in range(round(TOTAL_SECONDS/env.step_dt)):
@@ -105,24 +107,35 @@ def evaluate_straight(*,runner,wrapped,env,robot,event,out,worker_deadline,label
                 event('straight_evaluation_progress',policy=label,command_mps=speed,simulation_seconds=t)
                 if time.time()>worker_deadline-140:raise RuntimeError('Straight-line evaluation exceeded reserve')
             command.vel_command_b[:]=0.;command.vel_command_b[:,0]=speed*min(1.,t/RAMP_SECONDS)
+            if hold is not None:
+                command.vel_command_b[:,2]=hold.request(quaternion_heading(robot.data.root_quat_w),active)
             command.time_left[:]=1000.
             if hasattr(command,'is_heading_env'):command.is_heading_env[:]=False
             if hasattr(command,'is_standing_env'):command.is_standing_env[:]=False
             with torch.no_grad():observation,_,dones,extras=wrapped.step(runner.alg.policy.act_inference(observation))
             ended,timed,active=done_causes(dones,extras,active);terminated+=int(ended.sum());truncated+=int(timed.sum())
+            if hold is not None:hold.record(active,measure=t>=RAMP_SECONDS)
             tracker.update(robot.data.root_pos_w,robot.data.root_quat_w,robot.data.root_lin_vel_b,robot.data.root_ang_vel_b,
                 active,measure=t>=RAMP_SECONDS,target_speed=speed)
             if i%round(1./env.step_dt)==0 or i==round(TOTAL_SECONDS/env.step_dt)-1:
                 trace.append({'simulation_seconds':(i+1)*env.step_dt,
                     'active':active.detach().cpu().tolist(),'forward_m':tracker.xy[:,0].detach().cpu().tolist(),
-                    'lateral_m':tracker.xy[:,1].detach().cpu().tolist(),'heading_change_rad':tracker.heading.detach().cpu().tolist()})
+                    'lateral_m':tracker.xy[:,1].detach().cpu().tolist(),'heading_change_rad':tracker.heading.detach().cpu().tolist(),
+                    **({'pre_step_requested_wz_rad_s':hold.requested.detach().cpu().tolist()} if hold is not None else {})})
         result={'policy':label,'command_mps':speed,'seed':SEED,'num_envs':env.num_envs,**timing,
-            'ramp_seconds':RAMP_SECONDS,'measurement_seconds':MEASURE_SECONDS,'heading_hold':False,
+            'ramp_seconds':RAMP_SECONDS,'measurement_seconds':MEASURE_SECONDS,'heading_hold':heading_hold,
             **trajectory_summary(active,terminated,truncated),**tracker.summarize(active),
             'caveat':'Initial-heading-relative path; left positive. Summary excludes ended trajectories; per-env records retain survival mask and last valid state. Single seed, diagnostic deadbands not acceptance limits. Initial observation may contain reset-sampled command for first action.'}
+        if hold is not None:
+            result.update(heading_kp=HEADING_KP,heading_max_requested_wz_rad_s=MAX_YAW_RATE,
+                controller='explicit fixed-initial-world-heading P loop, native heading updater disabled',
+                controller_timing='Requests set before env.step; policy consumes previous returned observation as in open-loop task164. Trace commands are issued requests, not asserted consumed-action commands.')
+            for name,values in hold.tensors().items():
+                for stat,value in distribution(values[active]).items():result[name+'_'+stat]=value
         prefix='straight_'+label+'_'+str(speed).replace('.','p')
         with gzip.open(out/(prefix+'_trajectories.json.gz'),'wt',encoding='utf-8') as f:
-            json.dump({'initial_trajectory_count':env.num_envs,'trace_env_order':'0..num_envs-1','summary':result,'per_environment':tracker.arrays(active),'all_environment_traces_1hz':trace},f,allow_nan=False)
+            json.dump({'initial_trajectory_count':env.num_envs,'trace_env_order':'0..num_envs-1','summary':result,
+                'per_environment':{**tracker.arrays(active),**(hold.arrays() if hold is not None else {})},'all_environment_traces_1hz':trace},f,allow_nan=False)
         digest,size=sha256_file(out/(prefix+'_trajectories.json.gz'))
         result.update(trajectory_file=prefix+'_trajectories.json.gz',trajectory_file_bytes=size,trajectory_file_sha256=digest)
         event('straight_trajectory_file_saved',policy=label,command_mps=speed,file=result['trajectory_file'],bytes=size,sha256=digest,independent_download_verified=False)
