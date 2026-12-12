@@ -31,6 +31,7 @@ import feet_safety as safety
 from config_compare import differences
 from evaluation_contract import EVALUATION_EPISODE_SECONDS,validate_horizon,done_causes,trajectory_summary
 from transition_evaluation import evaluate_transitions
+from straight_line_evaluation import evaluate_straight,SPEEDS
 from foot_geometry import collision_envelope
 from pxr import UsdPhysics
 import omni.usd
@@ -146,9 +147,9 @@ try:
         runner.alg.policy.load_state_dict(loaded['model_state_dict'],strict=True)
         if not all(torch.isfinite(p).all().item() for p in runner.alg.policy.parameters()):raise RuntimeError('Nonfinite policy')
         event('checkpoint_loaded',phase=label,iteration=iteration,sha256=sha,training_updates=0)
-        for speed in (2.5,2.85,3.25):speeds.append(speed_test(label,speed))
-        transitions.append(evaluate_transitions(runner=runner,wrapped=wrapped,env=env,robot=robot,event=event,
-            out=OUT,worker_deadline=args.worker_deadline,label=label))
+        for speed in SPEEDS:
+            speeds.append(evaluate_straight(runner=runner,wrapped=wrapped,env=env,robot=robot,event=event,
+                out=OUT,worker_deadline=args.worker_deadline,label=label,speed=speed))
         for k,v in runner.alg.policy.state_dict().items():
             if not torch.equal(v,loaded['model_state_dict'][k]):raise RuntimeError('Policy mutated during evaluation')
         del loaded
@@ -163,7 +164,7 @@ try:
         'result_bytes':result_path.stat().st_size,'result_sha256':hashlib.sha256(result_path.read_bytes()).hexdigest(),
         'speed_evaluations':len(speeds),'transition_evaluations':len(transitions)}
     (OUT/'completion.json').write_text(json.dumps(receipt,indent=2))
-    event('paired_evaluation_completed',**receipt)
+    event('straight_paired_evaluation_completed',**receipt)
 finally:
     capture_active_exception(event,OUT,scope='evaluation_before_simulator_close')
     if raw is not None:raw.close()
