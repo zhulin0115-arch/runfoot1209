@@ -9,6 +9,7 @@ from pathlib import Path
 from speed_curriculum import RESUME_SHA256, RESUME_BYTES
 from resume_input import verified_checkpoint
 from offline_checkpoint_delivery import deliver_offline_checkpoints, read_verified_bundle, BUNDLE_NAME
+from staged_input_verification import InputProgress, unpack_original, verify_file
 from runtime_diagnostics import (RuntimeDiagnostics, LogMirror, WorkerInterrupted,
     enable_fault_diagnostics, install_worker_signal_handlers,
     restore_worker_signal_handlers, child_exit_details)
@@ -34,29 +35,8 @@ def emit_event(name,out=None,**kw):
             # Do not expose arbitrary exception messages, environment or credentials.
             print(json.dumps({'event':'diagnostic_write_failed','error_type':type(exc).__name__}),flush=True)
 
-def unpack_verified(archive,destination):
-    if archive.stat().st_size!=72073778 or hashlib.sha256(archive.read_bytes()).hexdigest()!=ARCHIVE_SHA:
-        raise RuntimeError('Input archive size/SHA256 mismatch')
-    destination.mkdir(exist_ok=False)
-    with tarfile.open(archive,'r:gz') as tar:
-        members=tar.getmembers()
-        if len(members)>1000 or sum(m.size for m in members)>1024**3:
-            raise RuntimeError('Input expansion cap')
-        if len({m.name for m in members})!=len(members): raise RuntimeError('Duplicate members')
-        for member in members:
-            path=Path(member.name)
-            if path.is_absolute() or '..' in path.parts or member.issym() or member.islnk() or not(member.isfile() or member.isdir()):
-                raise RuntimeError('Unsafe archive member')
-        tar.extractall(destination,members=members)
-    internal=json.loads((destination/'manifest.json').read_text())['sha256']
-    if {str(p.relative_to(destination)) for p in destination.rglob('*') if p.is_file()}!=set(internal)|{'manifest.json'}:
-        raise RuntimeError('Input manifest member mismatch')
-    for name,digest in internal.items():
-        if Path(name).is_absolute() or '..' in Path(name).parts: raise RuntimeError('Unsafe manifest path')
-        if hashlib.sha256((destination/name).read_bytes()).hexdigest()!=digest: raise RuntimeError('Input member SHA256 mismatch')
-    if hashlib.sha256((destination/'model_10500.pt').read_bytes()).hexdigest()!=CHECKPOINT_SHA:
-        raise RuntimeError('Untrusted original checkpoint')
-    return len(internal)
+def unpack_verified(archive,destination,progress):
+    return unpack_original(archive,destination,progress,ARCHIVE_SHA,CHECKPOINT_SHA)
 
 def main():
     emit_event('bootstrap_python_entered',executable=sys.executable,
@@ -82,6 +62,7 @@ def main():
                        'elapsed_s':round(time.time()-START,2),**kw},f,indent=2)
     child=None;success=False
     diagnostics=RuntimeDiagnostics(event)
+    progress=InputProgress(event)
     enable_fault_diagnostics(event)
     previous_signal_handlers=install_worker_signal_handlers(event)
     def hard_stop(signum,frame):
@@ -90,9 +71,12 @@ def main():
         event('worker_hard_deadline');os._exit(124)
     signal.signal(signal.SIGALRM,hard_stop);signal.alarm(worker_seconds)
     try:
+        progress.start()
         event('personal_input_check',input=str(INPUT))
         if not INPUT.is_file(): raise RuntimeError('Selected /personal input is not accessible')
+        progress.begin('paired_archive_preflight')
         read_verified_bundle(PAIRED_INPUT)
+        progress.complete()
         phase='output_creation'
         candidate=(ROOT/'logs'/'training_smoke' if a.smoke_two_updates else OUTPUT_ROOT)/a.task_id
         candidate.mkdir(mode=0o700,parents=True,exist_ok=False)
@@ -107,21 +91,28 @@ def main():
         phase='input_verification'
         event('input_verification_started')
         inputs=INPUT_CACHE_ROOT/a.task_id
+        progress.begin('input_cache_parent_create')
         inputs.parent.mkdir(parents=True,exist_ok=True)
-        count=unpack_verified(INPUT,inputs)
+        progress.complete()
+        count=unpack_verified(INPUT,inputs,progress)
         # Flux's native resume workflow places the selected checkpoint here.
         # No signed URL or additional service credential reaches this script.
         resume_directory=ROOT/'evaluation11432'
         event('resume_directory_check',directory=str(resume_directory),exists=resume_directory.is_dir())
         candidate_sha='af900714d39dc8eb7d11d482b509e664779e598478b40251970b58994e875937'
+        progress.begin('native_checkpoint_verify')
         resume_source,payload=verified_checkpoint(resume_directory,8183594,candidate_sha)
         event('resume_checkpoint_verified',sha256=candidate_sha,bytes=len(payload),iteration=11432)
+        progress.complete()
+        progress.begin('paired_checkpoint_materialize')
         deliver_offline_checkpoints(PAIRED_INPUT,inputs,event=event)
+        progress.complete()
         event('baseline_checkpoint_verified',sha256=RESUME_SHA256,bytes=RESUME_BYTES,iteration=11000)
         assets=ROOT/'humanoid-description'
         if assets.exists() or assets.is_symlink(): raise RuntimeError('Unexpected existing robot assets')
         assets.symlink_to(inputs/'humanoid-description',target_is_directory=True)
         event('data_verified',files=count,sha256=ARCHIVE_SHA,checkpoint_sha256=CHECKPOINT_SHA)
+        progress.close()
         phase='child_launch'
         if not sys.executable: raise RuntimeError('Current Python interpreter is unavailable')
         launcher=sys.executable
@@ -156,7 +147,7 @@ def main():
             mirror(final=True)
         event('child_exit_observed',**child_exit_details(child.returncode))
         success=child.returncode==0 and (out/'completion.json').is_file()
-        if hashlib.sha256(INPUT.read_bytes()).hexdigest()!=ARCHIVE_SHA: raise RuntimeError('Original input changed')
+        verify_file(INPUT,72073778,ARCHIVE_SHA,progress,'post_eval_original_archive_hash')
         read_verified_bundle(PAIRED_INPUT)
         status(success=success,stage='completed' if success else 'child_failed',child_exit_code=child.returncode,revision=revision)
         event('evaluation_process_exited',exit_code=child.returncode,success=success,training_updates=0)
@@ -166,7 +157,7 @@ def main():
             event('child_exit_observed',observation='exception_cleanup',**child_exit_details(child.returncode))
         # Only our own narrow error message, not arbitrary environment/SDK dumps.
         message=str(exc) if isinstance(exc,RuntimeError) else 'See local worker.log; '+type(exc).__name__
-        event('bootstrap_failed',failed_phase=phase,error_type=type(exc).__name__,message=message)
+        event('bootstrap_failed',failed_phase=phase,failed_input_stage=progress.stage,last_completed_input_stage=progress.last_completed,error_type=type(exc).__name__,message=message)
         if out is not None:
             try:
                 with (out/'bootstrap-error.json').open('w') as f:
@@ -175,6 +166,7 @@ def main():
             except OSError as write_exc:
                 event('diagnostic_write_failed',error_type=type(write_exc).__name__)
     finally:
+        progress.close()
         signal.alarm(0)
         restore_worker_signal_handlers(previous_signal_handlers)
         event('output_files_closed',output=str(out) if out is not None else None,platform_writeback_verified=False)

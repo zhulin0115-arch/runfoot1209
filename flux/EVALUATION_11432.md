@@ -43,5 +43,15 @@ CPU contract tests cover horizon regression, explicit timeout accounting,
 post-reset exclusion, empty phases, event restoration, read-only input handling,
 unchanged deployment code, and the absence of learning/backward calls. These
 tests do not establish GPU execution or policy performance. The offline revision
-passes 44 CPU tests, including exact archive extraction and checkpoint iteration
+passes 53 CPU tests, including exact archive extraction and checkpoint iteration
 checks, malformed archive rejection, and no-network/pre-simulator checks.
+
+The staged diagnostic revision hashes original archive/member files in 1 MiB
+chunks and copies extracted files in bounded chunks. It emits start/completion
+events for original size/hash, member validation, destination creation,
+extraction, manifest/member hashes, native checkpoint verification, and paired
+checkpoint materialization, plus a ten-second heartbeat with the current and
+last completed input stages. CPU integration reaches the simulator-launch
+boundary with the actual pinned archives; the simulator itself is mocked there.
+An offline archive-check event keyword collision is also fixed. Neither this
+fix nor the CPU checks establish the cause of the previous worker's abrupt exit.

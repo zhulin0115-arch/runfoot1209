@@ -17,8 +17,16 @@ def read_verified_bundle(path):
     path=Path(path)
     if path.is_symlink() or not path.is_file():raise RuntimeError('Offline paired-checkpoint archive missing from selected mount')
     if path.stat().st_size!=BUNDLE_BYTES:raise RuntimeError('Offline archive size mismatch')
-    payload=path.read_bytes()
-    if len(payload)!=BUNDLE_BYTES or hashlib.sha256(payload).hexdigest()!=BUNDLE_SHA256:
+    digest=hashlib.sha256();chunks=[];size=0
+    with path.open('rb') as stream:
+        while True:
+            chunk=stream.read(1024*1024)
+            if not chunk:break
+            size+=len(chunk)
+            if size>BUNDLE_BYTES:raise RuntimeError('Offline archive expanded while reading')
+            digest.update(chunk);chunks.append(chunk)
+    payload=b''.join(chunks)
+    if size!=BUNDLE_BYTES or digest.hexdigest()!=BUNDLE_SHA256:
         raise RuntimeError('Offline archive SHA256 mismatch')
     return payload
 
@@ -49,7 +57,7 @@ def deliver_offline_checkpoints(archive,destination,event=lambda *a,**kw:None):
     for name in EXPECTED:
         p=destination/name
         if p.exists() or p.is_symlink():raise RuntimeError('Refuse to overwrite checkpoint input')
-    event('offline_checkpoint_archive_check',name=BUNDLE_NAME)
+    event('offline_checkpoint_archive_check',archive_name=BUNDLE_NAME)
     payload=read_verified_bundle(archive)
     data=validated_members(payload)
     # Both policy payloads are validated before materializing either one.
