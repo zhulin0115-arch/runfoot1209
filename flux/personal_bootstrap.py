@@ -1,4 +1,4 @@
-"""Local, unverified native-collection candidate; not a delivery guarantee.
+"""Bounded curriculum PPO job; local saves are not a delivery guarantee.
 
 Keep generated outputs in the repository logs tree, as in the working example.
 Keep byte-verified extracted inputs outside that tree to avoid registering the
@@ -17,11 +17,11 @@ from runtime_diagnostics import (RuntimeDiagnostics, LogMirror, WorkerInterrupte
 ROOT=Path(__file__).resolve().parents[1]
 INPUT=Path('/personal/pilot-inputs.tar.gz')
 PAIRED_INPUT=Path('/personal')/BUNDLE_NAME
-OUTPUT_ROOT=ROOT/'logs'/'speed-evaluation11432'
+OUTPUT_ROOT=ROOT/'logs'/'curriculum-ppo11432'
 INPUT_CACHE_ROOT=Path('/personal/feet10500-inputs')
 ARCHIVE_SHA='3c17260db38b9895f5fdc1fd2ecd17b8cb2937e120b1e3d2176a915b7221e72b'
 CHECKPOINT_SHA='0b3857ecd95a59e720b56645081dbcf2e023fbf3ce977c80cdd6e63492893b5a'
-START=time.time();DEADLINE=START+1200
+START=time.time();DEADLINE=START+2700
 
 def emit_event(name,out=None,**kw):
     """Stdout comes first, even when the selected mount cannot be read/written."""
@@ -48,7 +48,7 @@ def main():
     parser.add_argument('--smoke-two-updates',action='store_true')
     a=parser.parse_args()
     if a.smoke_two_updates:raise RuntimeError('Evaluation-only entry does not support training smoke')
-    worker_seconds=1200
+    worker_seconds=2700
     worker_deadline=START+worker_seconds
     if not re.fullmatch(r'TASK_\d{8}_\d+',a.task_id): raise RuntimeError('Invalid task identity')
     if not re.fullmatch(r'[0-9a-f]{40}',a.expected_commit): raise RuntimeError('Invalid source identity')
@@ -120,7 +120,7 @@ def main():
         env=os.environ.copy()
         env.update(PYTHONUNBUFFERED='1',WANDB_MODE='disabled',ACCEPT_EULA='Y',PRIVACY_CONSENT='N')
         env['PYTHONPATH']=os.pathsep.join([str(ROOT/'source/limx_rl_forge'),str(ROOT/'rsl_rl_lib'),str(ROOT/'flux'),env.get('PYTHONPATH','')])
-        command=[launcher,'-u',str(ROOT/'flux/evaluation_worker.py'),'--input-dir',str(inputs),'--output-dir',str(out),
+        command=[launcher,'-u',str(ROOT/'flux/curriculum_worker.py'),'--input-dir',str(inputs),'--output-dir',str(out),
                  '--worker-deadline',str(worker_deadline),'--num-envs',str(a.num_envs),'--headless','--device','cuda:0']
         if a.smoke_two_updates:
             command.append('--smoke-two-updates')
@@ -130,7 +130,7 @@ def main():
             nonlocal ready
             ready=log_mirror.poll(final=final) or ready
         status(success=False,stage='initializing_simulator')
-        event('evaluation_child_starting',num_envs=a.num_envs,device='cuda:0',training_updates=0)
+        event('curriculum_child_starting',num_envs=a.num_envs,device='cuda:0',formal_update_cap=200,smoke_updates=2)
         with log.open('x') as f:
             child=subprocess.Popen(command,cwd=ROOT,env=env,stdout=f,stderr=subprocess.STDOUT,start_new_session=True)
             phase='child_execution'
@@ -150,7 +150,8 @@ def main():
         verify_file(INPUT,72073778,ARCHIVE_SHA,progress,'post_eval_original_archive_hash')
         read_verified_bundle(PAIRED_INPUT)
         status(success=success,stage='completed' if success else 'child_failed',child_exit_code=child.returncode,revision=revision)
-        event('evaluation_process_exited',exit_code=child.returncode,success=success,training_updates=0)
+        completion=json.loads((out/'completion.json').read_text()) if success else {}
+        event('curriculum_process_exited',exit_code=child.returncode,success=success,training_updates=completion.get('training_updates'))
     except (Exception,WorkerInterrupted) as exc:
         if child is not None and child.poll() is None: os.killpg(child.pid,signal.SIGKILL);child.wait(timeout=5)
         if child is not None and child.returncode is not None:

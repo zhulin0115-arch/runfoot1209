@@ -1,4 +1,4 @@
-"""Paired evaluation-only entry: original and candidate policies, 4096 environments.
+"""Bounded curriculum PPO entry: mandatory smoke, fresh11432 then<=200updates.
 
 No runtime cloning, package installation, checkpoint edits, or automatic retries.
 """
@@ -39,7 +39,7 @@ def main():
     parser.add_argument('--resume',action='store_true')
     args = parser.parse_args()
     if args.smoke_two_updates:
-        raise RuntimeError('Evaluation-only entry does not support training smoke mode')
+        raise RuntimeError('This job already enforces mandatory smoke before formal PPO')
     if not re.fullmatch(r"TASK_\d{8}_\d+", args.pilot_task):
         raise RuntimeError("Invalid task identity")
     if not re.fullmatch(r"[0-9a-f]{40}", args.source_revision):
