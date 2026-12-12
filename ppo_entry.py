@@ -35,7 +35,6 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--pilot-task", required=True)
     parser.add_argument("--source-revision", required=True)
-    parser.add_argument('--checkpoint-manifest-url',required=True)
     parser.add_argument('--smoke-two-updates',action='store_true')
     parser.add_argument('--resume',action='store_true')
     args = parser.parse_args()
@@ -46,8 +45,7 @@ def main():
     if not re.fullmatch(r"[0-9a-f]{40}", args.source_revision):
         raise RuntimeError("Invalid source identity")
     sys.argv = [str(ROOT / "flux/personal_bootstrap.py"), "--task-id", args.pilot_task,
-                "--expected-commit", args.source_revision, "--num-envs", "4096",
-                '--checkpoint-manifest-url',args.checkpoint_manifest_url]
+                "--expected-commit", args.source_revision, "--num-envs", "4096"]
     if args.smoke_two_updates:
         sys.argv.append('--smoke-two-updates')
     try:

@@ -8,13 +8,14 @@ import argparse,hashlib,json,os,re,signal,subprocess,sys,tarfile,time
 from pathlib import Path
 from speed_curriculum import RESUME_SHA256, RESUME_BYTES
 from resume_input import verified_checkpoint
-from checkpoint_delivery import deliver_checkpoints, load_manifest
+from offline_checkpoint_delivery import deliver_offline_checkpoints, read_verified_bundle, BUNDLE_NAME
 from runtime_diagnostics import (RuntimeDiagnostics, LogMirror, WorkerInterrupted,
     enable_fault_diagnostics, install_worker_signal_handlers,
     restore_worker_signal_handlers, child_exit_details)
 
 ROOT=Path(__file__).resolve().parents[1]
 INPUT=Path('/personal/pilot-inputs.tar.gz')
+PAIRED_INPUT=Path('/personal')/BUNDLE_NAME
 OUTPUT_ROOT=ROOT/'logs'/'speed-evaluation11432'
 INPUT_CACHE_ROOT=Path('/personal/feet10500-inputs')
 ARCHIVE_SHA='3c17260db38b9895f5fdc1fd2ecd17b8cb2937e120b1e3d2176a915b7221e72b'
@@ -63,7 +64,6 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--expected-commit',required=True)
     parser.add_argument('--task-id',required=True)
-    parser.add_argument('--checkpoint-manifest-url',required=True)
     parser.add_argument('--num-envs',type=int,choices=[4096],default=4096)
     parser.add_argument('--smoke-two-updates',action='store_true')
     a=parser.parse_args()
@@ -92,6 +92,7 @@ def main():
     try:
         event('personal_input_check',input=str(INPUT))
         if not INPUT.is_file(): raise RuntimeError('Selected /personal input is not accessible')
+        read_verified_bundle(PAIRED_INPUT)
         phase='output_creation'
         candidate=(ROOT/'logs'/'training_smoke' if a.smoke_two_updates else OUTPUT_ROOT)/a.task_id
         candidate.mkdir(mode=0o700,parents=True,exist_ok=False)
@@ -115,8 +116,7 @@ def main():
         candidate_sha='af900714d39dc8eb7d11d482b509e664779e598478b40251970b58994e875937'
         resume_source,payload=verified_checkpoint(resume_directory,8183594,candidate_sha)
         event('resume_checkpoint_verified',sha256=candidate_sha,bytes=len(payload),iteration=11432)
-        manifest=load_manifest(a.checkpoint_manifest_url)
-        deliver_checkpoints(manifest,inputs,event=event)
+        deliver_offline_checkpoints(PAIRED_INPUT,inputs,event=event)
         event('baseline_checkpoint_verified',sha256=RESUME_SHA256,bytes=RESUME_BYTES,iteration=11000)
         assets=ROOT/'humanoid-description'
         if assets.exists() or assets.is_symlink(): raise RuntimeError('Unexpected existing robot assets')
@@ -157,6 +157,7 @@ def main():
         event('child_exit_observed',**child_exit_details(child.returncode))
         success=child.returncode==0 and (out/'completion.json').is_file()
         if hashlib.sha256(INPUT.read_bytes()).hexdigest()!=ARCHIVE_SHA: raise RuntimeError('Original input changed')
+        read_verified_bundle(PAIRED_INPUT)
         status(success=success,stage='completed' if success else 'child_failed',child_exit_code=child.returncode,revision=revision)
         event('evaluation_process_exited',exit_code=child.returncode,success=success,training_updates=0)
     except (Exception,WorkerInterrupted) as exc:

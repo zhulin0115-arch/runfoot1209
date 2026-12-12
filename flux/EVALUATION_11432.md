@@ -21,10 +21,17 @@ No physical robot or robot IP connection is used.
   contacts can miss brief impacts. A 36-second screen is not hardware acceptance.
 
 Input checks occur before simulator startup: exact sizes and SHA256 digests for
-both checkpoints, with no fallback to model_10500 or another baseline. Candidate
-model_11432 uses Flux's native project-relative checkpoint directory mount. The
-model_11000 baseline uses the verified input cache from completed task207. If the
-cache is absent or altered, the worker fails before simulator initialization.
+both checkpoints, with no fallback to model_10500 or another baseline. Upload
+`paired-checkpoints-11000-11432.tar.gz` unchanged to Flux Personal Storage root.
+The worker reads `/personal/paired-checkpoints-11000-11432.tar.gz` without any
+network download, validates its exact 15,213,582-byte size and SHA256
+`57b11d844ef3d4dfed85d54cfb2b47c45c930448526fcbf31d2d0a8921e013ed`,
+rejects unexpected members/links/paths, and verifies both checkpoint payloads
+before materializing either. It never uses another task's temporary cache.
+The original `/personal/pilot-inputs.tar.gz` is still required for robot assets
+and configuration. The native 11432 checkpoint mount remains cross-checked.
+Missing/corrupt files abort before simulator initialization. The input archives
+are rechecked after the evaluation. No existing input file is overwritten.
 
 The worker hard alarm is 1200 seconds. One GPU task only, no automatic retry,
 no training updates. Output `evaluation_result.pt` holds primitive result data,
@@ -35,4 +42,6 @@ Both input file hashes and loaded model weights are checked again afterwards.
 CPU contract tests cover horizon regression, explicit timeout accounting,
 post-reset exclusion, empty phases, event restoration, read-only input handling,
 unchanged deployment code, and the absence of learning/backward calls. These
-tests do not establish GPU execution or policy performance.
+tests do not establish GPU execution or policy performance. The offline revision
+passes 44 CPU tests, including exact archive extraction and checkpoint iteration
+checks, malformed archive rejection, and no-network/pre-simulator checks.
