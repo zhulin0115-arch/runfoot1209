@@ -32,6 +32,8 @@ from config_compare import differences
 from evaluation_contract import EVALUATION_EPISODE_SECONDS,validate_horizon,done_causes,trajectory_summary
 from transition_evaluation import evaluate_transitions
 from straight_line_evaluation import evaluate_straight,SPEEDS
+ROBUSTNESS_SPEEDS=(2.5,)
+ROBUSTNESS_SEED=4243
 from foot_geometry import collision_envelope
 from pxr import UsdPhysics
 import omni.usd
@@ -151,15 +153,17 @@ try:
         runner.alg.policy.load_state_dict(loaded['model_state_dict'],strict=True)
         if not all(torch.isfinite(p).all().item() for p in runner.alg.policy.parameters()):raise RuntimeError('Nonfinite policy')
         event('checkpoint_loaded',phase=label,iteration=iteration,sha256=sha,training_updates=0)
-        for speed in SPEEDS:
+        for speed in ROBUSTNESS_SPEEDS:
             speeds.append(evaluate_straight(runner=runner,wrapped=wrapped,env=env,robot=robot,event=event,
-                out=OUT,worker_deadline=args.worker_deadline,label=label,speed=speed,heading_hold=True,heading_kp=gain,attribution=True))
+                out=OUT,worker_deadline=args.worker_deadline,label=label,speed=speed,heading_hold=True,heading_kp=gain,attribution=True,seed=ROBUSTNESS_SEED))
+        transitions.append(evaluate_transitions(runner=runner,wrapped=wrapped,env=env,robot=robot,event=event,
+            out=OUT,worker_deadline=args.worker_deadline,label=label,heading_kp=gain,seed=ROBUSTNESS_SEED))
         for k,v in runner.alg.policy.state_dict().items():
             if not torch.equal(v,loaded['model_state_dict'][k]):raise RuntimeError('Policy mutated during evaluation')
         del loaded
     for name,sha in input_hashes.items():
         if hashlib.sha256((args.input_dir/name).read_bytes()).hexdigest()!=sha:raise RuntimeError('Input checkpoint modified')
-    result={'completed':True,'training_updates':0,'seed':4242,'device':'cuda:0','num_envs':4096,
+    result={'completed':True,'training_updates':0,'seed':ROBUSTNESS_SEED,'device':'cuda:0','num_envs':4096,
         'episode_seconds':EVALUATION_EPISODE_SECONDS,'speed_rows':speeds,'transition_results':transitions,
         'input_unchanged':True,'policy_weights_unchanged':True,'hardware_validated':False,
         'trajectory_bundles_gzip':{r['trajectory_file']:(OUT/r['trajectory_file']).read_bytes() for r in speeds}}

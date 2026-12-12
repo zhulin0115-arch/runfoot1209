@@ -89,7 +89,7 @@ class StraightTracker:
             'left_measurement_fraction':self.left_samples/den,'right_measurement_fraction':self.right_samples/den}
         return {name:v.detach().cpu().tolist() for name,v in tensors.items()}
 
-def evaluate_straight(*,runner,wrapped,env,robot,event,out,worker_deadline,label,speed,heading_hold=False,heading_kp=HEADING_KP,attribution=False):
+def evaluate_straight(*,runner,wrapped,env,robot,event,out,worker_deadline,label,speed,heading_hold=False,heading_kp=HEADING_KP,attribution=False,seed=SEED):
     timing=validate_horizon(env,TOTAL_SECONDS)
     if speed not in SPEEDS:raise RuntimeError('Unsupported straight-line test speed')
     if time.time()>worker_deadline-200:raise RuntimeError('Insufficient straight-line evaluation reserve')
@@ -97,7 +97,7 @@ def evaluate_straight(*,runner,wrapped,env,robot,event,out,worker_deadline,label
     env.event_manager._mode_term_cfgs['interval']=[]
     command=env.command_manager.get_term('base_velocity')
     try:
-        torch.manual_seed(SEED);env.seed(SEED);observation,_=wrapped.reset()
+        torch.manual_seed(seed);env.seed(seed);observation,_=wrapped.reset()
         tracker=StraightTracker(robot.data.root_pos_w,robot.data.root_quat_w)
         hold=InitialHeadingHold(tracker.heading0,kp=heading_kp) if heading_hold else None
         attr=PathAttribution(robot.data.root_pos_w,robot.data.root_quat_w,robot.data.root_lin_vel_b,env.step_dt) if attribution else None
@@ -125,7 +125,7 @@ def evaluate_straight(*,runner,wrapped,env,robot,event,out,worker_deadline,label
                     'active':active.detach().cpu().tolist(),'forward_m':tracker.xy[:,0].detach().cpu().tolist(),
                     'lateral_m':tracker.xy[:,1].detach().cpu().tolist(),'heading_change_rad':tracker.heading.detach().cpu().tolist(),
                     **({'pre_step_requested_wz_rad_s':hold.requested.detach().cpu().tolist()} if hold is not None else {})})
-        result={'policy':label,'command_mps':speed,'seed':SEED,'num_envs':env.num_envs,**timing,
+        result={'policy':label,'command_mps':speed,'seed':seed,'num_envs':env.num_envs,**timing,
             'ramp_seconds':RAMP_SECONDS,'measurement_seconds':MEASURE_SECONDS,'heading_hold':heading_hold,
             **trajectory_summary(active,terminated,truncated),**tracker.summarize(active),
             'caveat':'Initial-heading-relative path; left positive. Summary excludes ended trajectories; per-env records retain survival mask and last valid state. Single seed, diagnostic deadbands not acceptance limits. Initial observation may contain reset-sampled command for first action.'}
