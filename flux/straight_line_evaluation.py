@@ -2,6 +2,7 @@
 import gzip,json,math,time
 import torch
 from heading_hold_evaluation import InitialHeadingHold,HEADING_KP,MAX_YAW_RATE
+from path_attribution import PathAttribution
 from evaluation_contract import validate_horizon,done_causes,trajectory_summary
 from staged_input_verification import sha256_file
 
@@ -88,7 +89,7 @@ class StraightTracker:
             'left_measurement_fraction':self.left_samples/den,'right_measurement_fraction':self.right_samples/den}
         return {name:v.detach().cpu().tolist() for name,v in tensors.items()}
 
-def evaluate_straight(*,runner,wrapped,env,robot,event,out,worker_deadline,label,speed,heading_hold=False):
+def evaluate_straight(*,runner,wrapped,env,robot,event,out,worker_deadline,label,speed,heading_hold=False,heading_kp=HEADING_KP,attribution=False):
     timing=validate_horizon(env,TOTAL_SECONDS)
     if speed not in SPEEDS:raise RuntimeError('Unsupported straight-line test speed')
     if time.time()>worker_deadline-200:raise RuntimeError('Insufficient straight-line evaluation reserve')
@@ -98,7 +99,8 @@ def evaluate_straight(*,runner,wrapped,env,robot,event,out,worker_deadline,label
     try:
         torch.manual_seed(SEED);env.seed(SEED);observation,_=wrapped.reset()
         tracker=StraightTracker(robot.data.root_pos_w,robot.data.root_quat_w)
-        hold=InitialHeadingHold(tracker.heading0) if heading_hold else None
+        hold=InitialHeadingHold(tracker.heading0,kp=heading_kp) if heading_hold else None
+        attr=PathAttribution(robot.data.root_pos_w,robot.data.root_quat_w,robot.data.root_lin_vel_b,env.step_dt) if attribution else None
         active=torch.ones(env.num_envs,dtype=torch.bool,device=env.device)
         terminated=0;truncated=0;trace=[]
         for i in range(round(TOTAL_SECONDS/env.step_dt)):
@@ -117,6 +119,7 @@ def evaluate_straight(*,runner,wrapped,env,robot,event,out,worker_deadline,label
             if hold is not None:hold.record(active,measure=t>=RAMP_SECONDS)
             tracker.update(robot.data.root_pos_w,robot.data.root_quat_w,robot.data.root_lin_vel_b,robot.data.root_ang_vel_b,
                 active,measure=t>=RAMP_SECONDS,target_speed=speed)
+            if attr is not None:attr.update(robot.data.root_pos_w,robot.data.root_quat_w,robot.data.root_lin_vel_b,active,t>=RAMP_SECONDS)
             if i%round(1./env.step_dt)==0 or i==round(TOTAL_SECONDS/env.step_dt)-1:
                 trace.append({'simulation_seconds':(i+1)*env.step_dt,
                     'active':active.detach().cpu().tolist(),'forward_m':tracker.xy[:,0].detach().cpu().tolist(),
@@ -127,15 +130,20 @@ def evaluate_straight(*,runner,wrapped,env,robot,event,out,worker_deadline,label
             **trajectory_summary(active,terminated,truncated),**tracker.summarize(active),
             'caveat':'Initial-heading-relative path; left positive. Summary excludes ended trajectories; per-env records retain survival mask and last valid state. Single seed, diagnostic deadbands not acceptance limits. Initial observation may contain reset-sampled command for first action.'}
         if hold is not None:
-            result.update(heading_kp=HEADING_KP,heading_max_requested_wz_rad_s=MAX_YAW_RATE,
+            result.update(heading_kp=hold.kp,heading_max_requested_wz_rad_s=MAX_YAW_RATE,
                 controller='explicit fixed-initial-world-heading P loop, native heading updater disabled',
                 controller_timing='Requests set before env.step; policy consumes previous returned observation as in open-loop task164. Trace commands are issued requests, not asserted consumed-action commands.')
             for name,values in hold.tensors().items():
                 for stat,value in distribution(values[active]).items():result[name+'_'+stat]=value
+        if attr is not None:
+            for name,values in attr.tensors().items():
+                for stat,value in distribution(values[active]).items():result[name+'_'+stat]=value
+            result.update(attribution_dt_seconds=env.step_dt,
+                attribution_semantics='Exact discrete midpoint horizontal displacement split; not contact slip. Full-quaternion body-axis velocities trapezoid-integrated separately, explicit integration residual. Post-step yaw and absolute lateral means.')
         prefix='straight_'+label+'_'+str(speed).replace('.','p')
         with gzip.open(out/(prefix+'_trajectories.json.gz'),'wt',encoding='utf-8') as f:
             json.dump({'initial_trajectory_count':env.num_envs,'trace_env_order':'0..num_envs-1','summary':result,
-                'per_environment':{**tracker.arrays(active),**(hold.arrays() if hold is not None else {})},'all_environment_traces_1hz':trace},f,allow_nan=False)
+                'per_environment':{**tracker.arrays(active),**(hold.arrays() if hold is not None else {}),**(attr.arrays() if attr is not None else {})},'all_environment_traces_1hz':trace},f,allow_nan=False)
         digest,size=sha256_file(out/(prefix+'_trajectories.json.gz'))
         result.update(trajectory_file=prefix+'_trajectories.json.gz',trajectory_file_bytes=size,trajectory_file_sha256=digest)
         event('straight_trajectory_file_saved',policy=label,command_mps=speed,file=result['trajectory_file'],bytes=size,sha256=digest,independent_download_verified=False)

@@ -136,10 +136,14 @@ try:
             return result
         finally:env.event_manager._mode_term_cfgs['interval']=saved
 
-    specs=[('baseline11000','model_11000.pt',11000,'eecb0ccaefeaf52c73f81f5f846c6db518cc6f3b5482fd15c7c4e2a597569526'),
-           ('candidate11432','model_11432.pt',11432,'af900714d39dc8eb7d11d482b509e664779e598478b40251970b58994e875937')]
+    input_hashes={'model_11000.pt':'eecb0ccaefeaf52c73f81f5f846c6db518cc6f3b5482fd15c7c4e2a597569526',
+        'model_11432.pt':'af900714d39dc8eb7d11d482b509e664779e598478b40251970b58994e875937'}
+    for name,sha in input_hashes.items():
+        if hashlib.sha256((args.input_dir/name).read_bytes()).hexdigest()!=sha:raise RuntimeError('Evaluation bundle input hash mismatch')
+    specs=[('candidate11432_kp1x','model_11432.pt',11432,'af900714d39dc8eb7d11d482b509e664779e598478b40251970b58994e875937',1/3.141592653589793),
+           ('candidate11432_kp2x','model_11432.pt',11432,'af900714d39dc8eb7d11d482b509e664779e598478b40251970b58994e875937',2/3.141592653589793)]
     speeds=[];transitions=[]
-    for label,name,iteration,sha in specs:
+    for label,name,iteration,sha,gain in specs:
         path=args.input_dir/name
         if hashlib.sha256(path.read_bytes()).hexdigest()!=sha:raise RuntimeError('Evaluation input hash mismatch')
         loaded=torch.load(path,map_location='cuda:0',weights_only=True)
@@ -149,17 +153,18 @@ try:
         event('checkpoint_loaded',phase=label,iteration=iteration,sha256=sha,training_updates=0)
         for speed in SPEEDS:
             speeds.append(evaluate_straight(runner=runner,wrapped=wrapped,env=env,robot=robot,event=event,
-                out=OUT,worker_deadline=args.worker_deadline,label=label,speed=speed,heading_hold=True))
+                out=OUT,worker_deadline=args.worker_deadline,label=label,speed=speed,heading_hold=True,heading_kp=gain,attribution=True))
         for k,v in runner.alg.policy.state_dict().items():
             if not torch.equal(v,loaded['model_state_dict'][k]):raise RuntimeError('Policy mutated during evaluation')
         del loaded
-    for _,name,_,sha in specs:
+    for name,sha in input_hashes.items():
         if hashlib.sha256((args.input_dir/name).read_bytes()).hexdigest()!=sha:raise RuntimeError('Input checkpoint modified')
     result={'completed':True,'training_updates':0,'seed':4242,'device':'cuda:0','num_envs':4096,
         'episode_seconds':EVALUATION_EPISODE_SECONDS,'speed_rows':speeds,'transition_results':transitions,
-        'input_unchanged':True,'policy_weights_unchanged':True,'hardware_validated':False}
+        'input_unchanged':True,'policy_weights_unchanged':True,'hardware_validated':False,
+        'trajectory_bundles_gzip':{r['trajectory_file']:(OUT/r['trajectory_file']).read_bytes() for r in speeds}}
     result_path=OUT/'evaluation_result.pt';torch.save(result,result_path)
-    (OUT/'evaluation-result.json').write_text(json.dumps(result,indent=2))
+    (OUT/'evaluation-result.json').write_text(json.dumps({k:v for k,v in result.items() if k!='trajectory_bundles_gzip'},indent=2))
     receipt={'completed':True,'training_updates':0,'input_unchanged':True,'policy_weights_unchanged':True,
         'result_bytes':result_path.stat().st_size,'result_sha256':hashlib.sha256(result_path.read_bytes()).hexdigest(),
         'speed_evaluations':len(speeds),'transition_evaluations':len(transitions)}
