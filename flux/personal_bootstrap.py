@@ -17,11 +17,11 @@ from runtime_diagnostics import (RuntimeDiagnostics, LogMirror, WorkerInterrupte
 ROOT=Path(__file__).resolve().parents[1]
 INPUT=Path('/personal/pilot-inputs.tar.gz')
 PAIRED_INPUT=Path('/personal')/BUNDLE_NAME
-OUTPUT_ROOT=ROOT/'logs'/'curriculum-ppo11432'
+OUTPUT_ROOT=ROOT/'logs'/'rollout-integrity11432'
 INPUT_CACHE_ROOT=Path('/personal/feet10500-inputs')
 ARCHIVE_SHA='3c17260db38b9895f5fdc1fd2ecd17b8cb2937e120b1e3d2176a915b7221e72b'
 CHECKPOINT_SHA='0b3857ecd95a59e720b56645081dbcf2e023fbf3ce977c80cdd6e63492893b5a'
-START=time.time();DEADLINE=START+2700
+START=time.time();DEADLINE=START+600
 
 def emit_event(name,out=None,**kw):
     """Stdout comes first, even when the selected mount cannot be read/written."""
@@ -48,7 +48,7 @@ def main():
     parser.add_argument('--smoke-two-updates',action='store_true')
     a=parser.parse_args()
     if a.smoke_two_updates:raise RuntimeError('Evaluation-only entry does not support training smoke')
-    worker_seconds=2700
+    worker_seconds=600
     worker_deadline=START+worker_seconds
     if not re.fullmatch(r'TASK_\d{8}_\d+',a.task_id): raise RuntimeError('Invalid task identity')
     if not re.fullmatch(r'[0-9a-f]{40}',a.expected_commit): raise RuntimeError('Invalid source identity')
@@ -130,14 +130,14 @@ def main():
             nonlocal ready
             ready=log_mirror.poll(final=final) or ready
         status(success=False,stage='initializing_simulator')
-        event('curriculum_child_starting',num_envs=a.num_envs,device='cuda:0',formal_update_cap=200,smoke_updates=2)
+        event('curriculum_child_starting',num_envs=a.num_envs,device='cuda:0',formal_update_cap=32,probe_update_cap=32,smoke_updates=2)
         with log.open('x') as f:
             child=subprocess.Popen(command,cwd=ROOT,env=env,stdout=f,stderr=subprocess.STDOUT,start_new_session=True)
             phase='child_execution'
             while child.poll() is None:
                 mirror();now=time.time()
                 diagnostics.heartbeat('child_execution',checkpoint_loaded=ready,child_running=True)
-                if now>worker_deadline-120 or (not ready and now>START+600):
+                if now>worker_deadline-30 or (not ready and now>START+240):
                     event('child_watchdog',stage='worker_reserve' if ready else 'initialization_timeout')
                     os.killpg(child.pid,signal.SIGTERM)
                     try: child.wait(timeout=10)

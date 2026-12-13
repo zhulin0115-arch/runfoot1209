@@ -1,4 +1,4 @@
-"""Bounded curriculum PPO entry: mandatory smoke, fresh11432 then<=200updates.
+"""Bounded rollout-integrity diagnostic: smoke2, probe<=32, fresh fixed<=32.
 
 No runtime cloning, package installation, checkpoint edits, or automatic retries.
 """
