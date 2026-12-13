@@ -1,4 +1,4 @@
-"""Bounded rollout-integrity diagnostic: smoke2, probe<=32, fresh fixed<=32.
+"""Bounded snapshot-corrected curriculum PPO: smoke2,fresh<=80,paired evals.
 
 No runtime cloning, package installation, checkpoint edits, or automatic retries.
 """

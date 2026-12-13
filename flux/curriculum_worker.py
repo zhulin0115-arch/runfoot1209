@@ -1,4 +1,4 @@
-"""One bounded simulator diagnostic: smoke2, alias probe<=32, fresh fixed<=32.
+"""One bounded simulator job: smoke2,fresh11432+<=80 snapshot PPO,paired eval.
 
 No hardware access, no automatic retries, no reward/action/observation edits.
 """
@@ -36,7 +36,7 @@ import omni.usd
 import feet_safety as safety
 from command_curriculum import CommandCurriculum,START_ITERATION,MAX_UPDATES,SMOKE_UPDATES,RESUME_SHA256,TRAIN_SEED,KP
 from ppo_update_guard import install_update_guard,same_state
-from rollout_integrity import install_rollout_integrity,RolloutIntegrityError
+from rollout_integrity import install_rollout_integrity
 from straight_line_evaluation import evaluate_straight
 from transition_evaluation import evaluate_transitions
 diagnostics.torch=torch;torch.set_num_threads(4)
@@ -115,12 +115,12 @@ try:
             if locs['rewbuffer']:row['mean_episode_reward']=float(sum(locs['rewbuffer'])/len(locs['rewbuffer']))
             if locs['lenbuffer']:row['mean_episode_length']=float(sum(locs['lenbuffer'])/len(locs['lenbuffer']))
             event('training_update_completed',**row)
-            if self.phase=='fixed' and self.completed%5==0:
-                verified_save(self,OUT/f'fixed_progress_{self.current_learning_iteration}.pt',{'provisional':True,'diagnostic_only':True})
+            if self.phase=='formal' and self.completed%10==0:
+                verified_save(self,OUT/f'progress_{self.current_learning_iteration}.pt',{'provisional':True,'quality_evaluated':False})
             if time.time()>=self.train_deadline:
                 if self.phase=='smoke':raise RuntimeError('Smoke exceeded time budget')
                 raise BudgetStop()
-    def make_runner(phase,snapshot=True):
+    def make_runner(phase):
         train_cfg=agent.to_dict();train_cfg.update(logger='tensorboard',save_interval=50,device='cuda:0',empirical_normalization=False)
         train_cfg['algorithm'].update(learning_rate=1e-5,schedule='fixed')
         r=TrialRunner(wrapped,train_cfg,log_dir=str(OUT/phase),device='cuda:0')
@@ -141,7 +141,7 @@ try:
                     'root_quat_before_action':robot.data.root_quat_w,
                     'root_lin_vel_b_before_action':robot.data.root_lin_vel_b,
                     'root_ang_vel_b_before_action':robot.data.root_ang_vel_b}
-        install_rollout_integrity(r.alg,event,phase,OUT,snapshot=snapshot,context=context)
+        install_rollout_integrity(r.alg,event,phase,OUT,snapshot=True,context=context)
         torch.manual_seed(TRAIN_SEED);env.seed(TRAIN_SEED);curriculum.reset_tracking();wrapped.reset();curriculum.update()
         event('checkpoint_loaded',training_phase=phase,iteration=START_ITERATION,sha256=RESUME_SHA256,learning_rate=1e-5,optimizer_loaded=True)
         return r
@@ -158,8 +158,15 @@ try:
         receipt={'file':str(path.relative_to(OUT)),'bytes':len(payload),'sha256':hashlib.sha256(payload).hexdigest(),'local_load_verified':True,'platform_download_verified':False}
         event('checkpoint_local_verified',training_phase=r.phase,**receipt)
         return receipt
-    smoke=make_runner('smoke');smoke.train_deadline=min(time.time()+120,args.worker_deadline-240)
-    if smoke.train_deadline-time.time()<30:raise RuntimeError('Insufficient smoke budget')
+    control_step_seconds=float(env.step_dt);steps_per_update=int(agent.num_steps_per_env)
+    projected_sim_seconds=MAX_UPDATES*steps_per_update*control_step_seconds
+    if abs(control_step_seconds-.01)>1e-8 or steps_per_update!=32:raise RuntimeError('Captured control timing changed')
+    if projected_sim_seconds<cfg.episode_length_s:raise RuntimeError('Update cap cannot cover original full episode')
+    event('training_coverage_budget_verified',control_step_seconds=control_step_seconds,steps_per_update=steps_per_update,
+          max_updates=MAX_UPDATES,projected_sim_seconds=projected_sim_seconds,original_episode_seconds=cfg.episode_length_s,
+          release_stand_starts_seconds=14.,snapshot_enabled=True)
+    smoke=make_runner('smoke');smoke.train_deadline=min(time.time()+180,args.worker_deadline-1800)
+    if smoke.train_deadline-time.time()<90:raise RuntimeError('Insufficient smoke budget')
     event('training_smoke_started',max_updates=SMOKE_UPDATES,quality_evaluation_performed=False)
     smoke.learn(num_learning_iterations=SMOKE_UPDATES,init_at_random_ep_len=False)
     if smoke.completed!=2 or curriculum.calls<64:raise RuntimeError('Smoke did not complete')
@@ -167,44 +174,47 @@ try:
     if smoke.writer is not None:smoke.writer.flush();smoke.writer.close()
     event('training_smoke_completed',updates=2,completed=True,quality_evaluation_performed=False)
     del smoke;gc.collect();torch.cuda.empty_cache()
-    # Original data path, instrumented BEFORE optimizer updates. Stop at the
-    # first replay inconsistency instead of fitting already-corrupted samples.
-    probe=make_runner('alias_probe',snapshot=False)
-    probe.train_deadline=min(time.time()+150,args.worker_deadline-180)
-    probe_reproduced=False
-    event('alias_probe_started',max_updates=32,source_iteration=START_ITERATION,snapshot_enabled=False)
-    try:probe.learn(num_learning_iterations=32,init_at_random_ep_len=False)
-    except RolloutIntegrityError:
-        probe_reproduced=True
-        event('alias_probe_reproduced',accepted_updates=probe.completed,optimizer_update_blocked=True)
-    except BudgetStop:event('alias_probe_soft_deadline',accepted_updates=probe.completed)
-    event('alias_probe_completed',replay_inconsistency_reproduced=probe_reproduced,accepted_updates=probe.completed)
-    if probe.writer is not None:probe.writer.flush();probe.writer.close()
-    del probe;gc.collect();torch.cuda.empty_cache()
-    # Discard ALL probe/smoke state. Fresh baseline policy AND optimizer.
-    runner=make_runner('fixed')
-    runner.train_deadline=min(time.time()+150,args.worker_deadline-90)
-    if runner.train_deadline-time.time()<45:raise RuntimeError('Insufficient fixed verification budget')
+    runner=make_runner('formal')
+    runner.train_deadline=min(time.time()+400,args.worker_deadline-1600)
+    if runner.train_deadline-time.time()<180:raise RuntimeError('Insufficient formal-training/evaluation budget')
     event('training_started',max_updates=MAX_UPDATES,start_iteration=START_ITERATION,num_envs=args.num_envs,
           episode_seconds=20.,seed=TRAIN_SEED,soft_deadline=runner.train_deadline,smoke_state_discarded=True,
-          curriculum='60percent_straight_20percent_stop_20percent_turn',heading_kp=KP,max_wz=.5,probe_state_discarded=True,snapshot_enabled=True)
+          curriculum='60percent_straight_20percent_stop_20percent_turn',heading_kp=KP,max_wz=.5,snapshot_enabled=True)
     try:runner.learn(num_learning_iterations=MAX_UPDATES,init_at_random_ep_len=False)
     except BudgetStop:event('training_soft_deadline_reached',updates=runner.completed)
-    if runner.completed!=MAX_UPDATES:raise RuntimeError('Short diagnostic did not complete all32 fixed updates')
+    if not 1<=runner.completed<=MAX_UPDATES:raise RuntimeError('No formal candidate')
     coverage=curriculum.report()
-    if coverage['manual_turn_request_samples']==0 or coverage['release_stand_request_samples']==0:raise RuntimeError('Short verification never covered turns/release')
     final_receipt=verified_save(runner,OUT/f'model_{START_ITERATION+runner.completed}.pt',{'provisional':True,'not_for_deployment':True,'curriculum':coverage})
+    event('training_command_coverage_checked',updates=runner.completed,**coverage)
+    if runner.completed*steps_per_update*control_step_seconds<cfg.episode_length_s:raise RuntimeError('Training did not span one original full episode')
+    if coverage['manual_turn_request_samples']==0 or coverage['release_stand_request_samples']==0:raise RuntimeError('Training never covered turns/release')
     if runner.writer is not None:runner.writer.flush();runner.writer.close()
     candidate={k:v.detach().cpu().clone() for k,v in runner.alg.policy.state_dict().items()}
     if not any(not torch.equal(candidate[k],v) for k,v in loaded['model_state_dict'].items()):raise RuntimeError('No learned parameter change')
-    event('training_completed',training_phase='fixed',updates=runner.completed,**final_receipt,**coverage)
-    if hashlib.sha256(checkpoint.read_bytes()).hexdigest()!=RESUME_SHA256:raise RuntimeError('Input changed during diagnostic')
-    diagnostic_files={p.name:p.read_bytes() for p in OUT.glob('*_diagnostic.pt')}
-    receipt={'completed':True,'diagnostic_only':True,'quality_evaluation_performed':False,
-             'training_updates':runner.completed,'smoke_updates':2,'probe_max_updates':32,'input_unchanged':True,
-             'replay_inconsistency_reproduced':probe_reproduced,'speed_evaluations':0,'transition_evaluations':0,
-             'hardware_validated':False,'candidate_receipt':final_receipt}
-    torch.save({'receipt':receipt,'diagnostic_files':diagnostic_files},OUT/'rollout_integrity_result.pt')
+    event('training_completed',updates=runner.completed,**final_receipt,**coverage)
+    curriculum.enabled=False
+    # Evaluation horizon only; original training horizon remains20s above.
+    env.cfg.episode_length_s=45.;wrapped.max_episode_length=env.max_episode_length
+    event('evaluation_only_horizon_override',original_seconds=20.,evaluation_seconds=45.,max_episode_steps=env.max_episode_length)
+    speeds=[];transitions=[]
+    # Known validation seed only. New-seed confirmation remains a separate decision.
+    for label,state in (('baseline11432',loaded['model_state_dict']),('candidate',candidate)):
+        runner.alg.policy.load_state_dict(state,strict=True)
+        for speed in (1.,2.5):
+            speeds.append(evaluate_straight(runner=runner,wrapped=wrapped,env=env,robot=robot,event=event,out=OUT,
+                worker_deadline=args.worker_deadline,label=label+'_kp2x',speed=speed,heading_hold=True,heading_kp=KP,attribution=True,seed=4243))
+        for gain,tag in ((KP,'kp2x'),(KP/2,'kp1x')):
+            transitions.append(evaluate_transitions(runner=runner,wrapped=wrapped,env=env,robot=robot,event=event,out=OUT,
+                worker_deadline=args.worker_deadline,label=label+'_'+tag,heading_kp=gain,seed=4243))
+    if hashlib.sha256(checkpoint.read_bytes()).hexdigest()!=RESUME_SHA256:raise RuntimeError('Input changed during evaluation')
+    result={'completed':True,'training_updates':runner.completed,'smoke_updates':2,'seed':TRAIN_SEED,'evaluation_seed':4243,
+            'speed_rows':speeds,'transition_results':transitions,'input_unchanged':True,'hardware_validated':False,
+            'candidate_receipt':final_receipt,'snapshot_enabled':True,
+            'diagnostic_files':{p.name:p.read_bytes() for p in OUT.glob('*_diagnostic.pt')},
+            'trajectory_bundles_gzip':{r['trajectory_file']:(OUT/r['trajectory_file']).read_bytes() for r in speeds}}
+    torch.save(result,OUT/'curriculum_result.pt')
+    receipt={'completed':True,'training_updates':runner.completed,'smoke_updates':2,'input_unchanged':True,'speed_evaluations':4,
+             'transition_evaluations':4,'hardware_validated':False,'candidate_receipt':final_receipt}
     (OUT/'completion.json').write_text(json.dumps(receipt,indent=2));event('curriculum_trial_completed',**receipt)
 finally:
     capture_active_exception(event,OUT,scope='curriculum_before_simulator_close')
