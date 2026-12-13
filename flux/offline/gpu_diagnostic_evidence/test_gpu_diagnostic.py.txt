@@ -1,0 +1,121 @@
+"""CPU tests for the standalone four-update protocol. No service calls."""
+import ast
+import copy
+import importlib.util
+from pathlib import Path
+import sys
+import types
+import unittest
+from unittest.mock import patch
+import torch
+R=Path('/workspace/flux-review');ROOT=R/'gpu-diagnostic-11432'
+sys.path.insert(0,str(ROOT/'flux'))
+def load(name,path):
+    s=importlib.util.spec_from_file_location(name,path);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);return m
+p=load('bounded_diagnostic_protocol',ROOT/'flux/diagnostic_protocol.py')
+fixture=load('diagnostic_cpu_fixture',R/'test_reward_diagnostics.py')
+
+class Tests(unittest.TestCase):
+    def test_third_update_rejected_before_native_side_effect(self):
+        calls=[];a=types.SimpleNamespace(update=lambda:calls.append(1))
+        c=p.install_update_cap(a);a.update();a.update()
+        with self.assertRaisesRegex(RuntimeError,'cap reached'):a.update()
+        self.assertEqual(c,{'attempted':2,'completed':2});self.assertEqual(len(calls),2)
+
+    def test_failed_attempt_cannot_expand_budget(self):
+        def bad():raise ValueError('native failure')
+        a=types.SimpleNamespace(update=bad);c=p.install_update_cap(a)
+        for _ in range(2):
+            with self.assertRaises(ValueError):a.update()
+        with self.assertRaises(RuntimeError):a.update()
+        self.assertEqual(c,{'attempted':2,'completed':0})
+
+    def test_original_update_result_identity_preserved(self):
+        value={'value_loss':.1};a=types.SimpleNamespace(update=lambda:value)
+        p.install_update_cap(a);self.assertIs(a.update(),value)
+
+    def test_cpu_state_detached_and_independent(self):
+        original={'v':[torch.ones(2,requires_grad=True)],'n':3}
+        copied=p.cpu_state(original);self.assertFalse(copied['v'][0].requires_grad)
+        copied['v'][0][0]=4;self.assertEqual(original['v'][0][0],1.)
+
+    def test_source_entry_routes_only_to_diagnostic_worker(self):
+        entry=(ROOT/'diagnostic_entry.py').read_text();boot=(ROOT/'flux/diagnostic_bootstrap.py').read_text()
+        self.assertIn('import diagnostic_bootstrap',entry)
+        self.assertNotIn('personal_bootstrap',entry)
+        self.assertIn("str(ROOT/'flux/diagnostic_worker.py')",boot)
+        self.assertNotIn('curriculum_worker.py',boot)
+        self.assertIn('worker_deadline=min(START+1200,a.hard_deadline_unix)',boot)
+        self.assertIn('signal.alarm(worker_seconds)',boot)
+
+    def test_worker_cannot_run_formal_loop_or_evaluation(self):
+        s=(ROOT/'flux/diagnostic_worker.py').read_text();tree=ast.parse(s)
+        calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call)]
+        self.assertFalse(any(isinstance(n.func,ast.Attribute) and n.func.attr=='learn' for n in calls))
+        self.assertNotIn('evaluate_straight',s);self.assertNotIn('evaluate_transitions',s)
+        self.assertNotIn('MAX_UPDATES',s)
+        self.assertEqual(p.CASES,('diagnostics_off','diagnostics_on'))
+        self.assertEqual(p.UPDATES_PER_CASE*len(p.CASES),4)
+
+    def test_reward_and_geometry_assignments_match_verified_worker(self):
+        def selected(path):
+            tree=ast.parse(path.read_text());out=[]
+            for n in ast.walk(tree):
+                if isinstance(n,ast.Assign):
+                    text=ast.unparse(n)
+                    if text.startswith('cfg.rewards.') or text.startswith('env._feet_safety_'):
+                        out.append(ast.dump(n))
+            return sorted(out)
+        self.assertEqual(selected(ROOT/'flux/diagnostic_worker.py'),selected(R/'diagnostics-only-11432/flux/curriculum_worker.py'))
+        for rel in ['reward_diagnostics.py','command_curriculum.py','rollout_integrity.py','ppo_update_guard.py']:
+            self.assertEqual((ROOT/'flux'/rel).read_bytes(),(R/'diagnostics-only-11432/flux'/rel).read_bytes())
+
+    def test_all_new_sources_compile(self):
+        for f in [ROOT/'diagnostic_entry.py',*list((ROOT/'flux').glob('*.py'))]:compile(f.read_bytes(),str(f),'exec')
+
+    def test_full_protocol_runs_exactly_four_updates_and_keeps_cases_isolated(self):
+        env,w,c=fixture.make_env()
+        env.seed=lambda seed:None
+        def reset():
+            env.episode_length_buf.zero_();w.obs_hist.zero_()
+        w.reset=reset;c.reset_tracking=lambda:None;c.update=lambda:None
+        loaded={'model_state_dict':{'weight':torch.ones(1)},'optimizer_state_dict':{'state':{},'param_groups':[{'lr':5e-6}]}}
+        class Policy:
+            def load_state_dict(self,s,strict=True):self.state=copy.deepcopy(s)
+            def state_dict(self):return self.state
+        class Optimizer:
+            def load_state_dict(self,s):self.state=copy.deepcopy(s);self.param_groups=self.state['param_groups']
+            def state_dict(self):return self.state
+        calls=[];events=[]
+        class StubRunner:
+            def __init__(self,env,cfg,**kw):
+                policy=Policy();optimizer=Optimizer()
+                def update():
+                    calls.append(self.case);policy.state['weight']+=.01
+                    return {'loss':1.}
+                self.alg=types.SimpleNamespace(policy=policy,optimizer=optimizer,update=update)
+                self.writer=None;self.env=env
+            def log(self,locs,**kw):pass
+            def learn(self,num_learning_iterations,init_at_random_ep_len):
+                self.asserted_updates=num_learning_iterations
+                assert num_learning_iterations==2
+                for j in range(2):
+                    self.env.step(torch.zeros(4,2));self.alg.update()
+                    self.log({'it':11432+j,'collection_time':1.,'learn_time':1.})
+                    self.save('suppressed')
+                self.save('suppressed')
+        agent=types.SimpleNamespace(to_dict=lambda:{'algorithm':{}})
+        times=iter([1.,2.,3.,4.]);clock=types.SimpleNamespace(time=lambda:100.,perf_counter=lambda:next(times))
+        with patch.object(p,'install_update_guard'),patch.object(p,'install_rollout_integrity'),patch.object(p.torch.cuda,'synchronize'),patch.object(p,'time',clock):
+            result=p.run_diagnostic_cases(wrapped=w,env=env,curriculum=c,loaded=loaded,agent=agent,Runner=StubRunner,
+                event=lambda name,**kw:events.append({'event':name,**kw}),out=R/'gpu-diagnostic-attempt',worker_deadline=500.)
+        self.assertEqual(calls,['diagnostics_off']*2+['diagnostics_on']*2)
+        self.assertEqual(result['diagnostic_updates'],4);self.assertEqual(result['formal_updates'],0)
+        self.assertTrue(result['collector_contract_passed'])
+        self.assertTrue(result['cases'][1]['final_policy_bitwise_equal_to_off'])
+        self.assertEqual(result['cases'][1]['diagnostics']['env_steps'],8)
+        self.assertEqual([x['automatic_model_saves_suppressed'] for x in result['cases']],[3,3])
+        self.assertEqual(loaded['model_state_dict']['weight'].item(),1.)
+        self.assertTrue(any(e['event']=='checkpoint_loaded' for e in events))
+
+if __name__=='__main__':unittest.main()
