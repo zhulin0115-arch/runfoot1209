@@ -1,0 +1,21 @@
+{
+  "parent": "635cd497dd4e959a4e98f0a40c3e6793fe187a8e",
+  "baseline_source_files_verified": 28,
+  "vendor_python_files_verified": 23,
+  "native_wrapper_verified": true,
+  "portable_new_tests_passed": 20,
+  "same_suite_not_extra_tests": true,
+  "gpu_submitted": false,
+  "remote_publication_not_yet_performed": true,
+  "sha256": {
+    "flux/offline/test_reward_diagnostics.py": "f257574986f32bd67cbb3e62e5f25fc6fa612ff49d6a7333610998807904208d",
+    "flux/offline/reward_diagnostics_fixtures/curriculum_worker_157.txt": "44bc66eada812042357559778c35ae866c4fc4f6933fe92e720e4d2784548ea2",
+    "flux/offline/reward_diagnostics_fixtures/baseline-source-sha256.json": "0c47b3e54343d80ca1f1ce3e83fc8ea85a562e925c6c0fbb82385e758f07956d",
+    "flux/offline/reward_diagnostics_evidence/tests.log": "3210ee0378bf12c327899e45e51d6c4660cb430a56a66eb261dbba72ed153c02",
+    "flux/offline/reward_diagnostics_evidence/guard-snapshot-tests.log": "55704704d5d3c5ecc3bc5ea14e9386c0d2b5f8bebf7f0dab6fa0eb1191a2be63",
+    "flux/offline/reward_diagnostics_evidence/evaluator-tests.log": "d8f6308aa8596bfc5c498c807ac6b61e8b60485cb831bd4402289b0803f895fc",
+    "flux/offline/reward_diagnostics_evidence/verification.json": "1d7e7daee5c142c2ca367a8c5d2bf0044f8dbb5111fbfa54bde0aa666ed147cc",
+    "flux/offline/reward_diagnostics_evidence/diagnostics-only.patch": "f6a387dd2cdfeed82cb970e9734914bc26398c4259fde9feba021bf5a6de9c20",
+    "flux/offline/reward_diagnostics_evidence/portable-checkout-tests.log": "9f369dfc24f62293de85affe05965dc0ec109ce68a246db4bb7844a17bcad366"
+  }
+}
