@@ -17,7 +17,7 @@ from runtime_diagnostics import (RuntimeDiagnostics, LogMirror, WorkerInterrupte
 ROOT=Path(__file__).resolve().parents[1]
 INPUT=Path('/personal/pilot-inputs.tar.gz')
 PAIRED_INPUT=Path('/personal')/BUNDLE_NAME
-OUTPUT_ROOT=ROOT/'logs'/'safe-curriculum80-11432'
+OUTPUT_ROOT=ROOT/'logs'/'low-lr80-11432'
 INPUT_CACHE_ROOT=Path('/personal/feet10500-inputs')
 ARCHIVE_SHA='3c17260db38b9895f5fdc1fd2ecd17b8cb2937e120b1e3d2176a915b7221e72b'
 CHECKPOINT_SHA='0b3857ecd95a59e720b56645081dbcf2e023fbf3ce977c80cdd6e63492893b5a'

@@ -122,15 +122,15 @@ try:
                 raise BudgetStop()
     def make_runner(phase):
         train_cfg=agent.to_dict();train_cfg.update(logger='tensorboard',save_interval=50,device='cuda:0',empirical_normalization=False)
-        train_cfg['algorithm'].update(learning_rate=1e-5,schedule='fixed')
+        train_cfg['algorithm'].update(learning_rate=5e-6,schedule='fixed')
         r=TrialRunner(wrapped,train_cfg,log_dir=str(OUT/phase),device='cuda:0')
         r.completed=0;r.phase=phase
         r.alg.policy.load_state_dict(loaded['model_state_dict'],strict=True)
         # load_state_dict may retain tensor references: isolate the smoke from the formal optimizer.
         import copy
         r.alg.optimizer.load_state_dict(copy.deepcopy(loaded['optimizer_state_dict']))
-        for g in r.alg.optimizer.param_groups:g['lr']=1e-5
-        r.alg.learning_rate=1e-5;r.current_learning_iteration=START_ITERATION
+        for g in r.alg.optimizer.param_groups:g['lr']=5e-6
+        r.alg.learning_rate=5e-6;r.current_learning_iteration=START_ITERATION
         for k,v in r.alg.policy.state_dict().items():
             if not torch.equal(v.detach().cpu(),loaded['model_state_dict'][k]):raise RuntimeError('Resume policy mismatch')
         install_update_guard(r.alg,event,phase)
@@ -143,7 +143,7 @@ try:
                     'root_ang_vel_b_before_action':robot.data.root_ang_vel_b}
         install_rollout_integrity(r.alg,event,phase,OUT,snapshot=True,context=context)
         torch.manual_seed(TRAIN_SEED);env.seed(TRAIN_SEED);curriculum.reset_tracking();wrapped.reset();curriculum.update()
-        event('checkpoint_loaded',training_phase=phase,iteration=START_ITERATION,sha256=RESUME_SHA256,learning_rate=1e-5,optimizer_loaded=True)
+        event('checkpoint_loaded',training_phase=phase,iteration=START_ITERATION,sha256=RESUME_SHA256,learning_rate=5e-6,optimizer_loaded=True)
         return r
     def verified_save(r,path,infos):
         if path.exists():raise RuntimeError('Refuse to overwrite candidate checkpoint')
