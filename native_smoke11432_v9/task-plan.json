@@ -1,0 +1,551 @@
+{
+  "cases": [
+    {
+      "id": "nominal_1p0_p_only",
+      "condition": "nominal",
+      "speed": 1.0,
+      "slew_limited": false,
+      "seed": 4243
+    },
+    {
+      "id": "nominal_1p0_slew",
+      "condition": "nominal",
+      "speed": 1.0,
+      "slew_limited": true,
+      "seed": 4243
+    },
+    {
+      "id": "nominal_2p5_p_only",
+      "condition": "nominal",
+      "speed": 2.5,
+      "slew_limited": false,
+      "seed": 4243
+    },
+    {
+      "id": "nominal_2p5_slew",
+      "condition": "nominal",
+      "speed": 2.5,
+      "slew_limited": true,
+      "seed": 4243
+    },
+    {
+      "id": "configured_interval_2p5_p_only",
+      "condition": "configured_interval",
+      "speed": 2.5,
+      "slew_limited": false,
+      "seed": 4243
+    },
+    {
+      "id": "configured_interval_2p5_slew",
+      "condition": "configured_interval",
+      "speed": 2.5,
+      "slew_limited": true,
+      "seed": 4243
+    }
+  ],
+  "budget": {
+    "gpus": 1,
+    "absolute_seconds_from_submission": 1800,
+    "ppo_updates": 0,
+    "automatic_retries": 0,
+    "num_envs": 4096,
+    "episode_seconds": 45.0,
+    "ramp_seconds": 8.0,
+    "measurement_seconds": 20.0,
+    "incomplete_cases": "mark incomplete; never extend budget",
+    "approval_state": "proposal_only_not_authorized"
+  },
+  "captured_events": {
+    "actuator_gains": {
+      "func": "isaaclab.envs.mdp.events.randomize_actuator_gains",
+      "interval_range_s": null,
+      "is_global_time": false,
+      "min_step_count_between_reset": 0,
+      "mode": "reset",
+      "params": {
+        "asset_cfg": {
+          "body_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "body_names": null,
+          "fixed_tendon_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "fixed_tendon_names": null,
+          "joint_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "joint_names": ".*",
+          "name": "robot",
+          "object_collection_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "object_collection_names": null,
+          "preserve_order": false
+        },
+        "damping_distribution_params": [
+          1,
+          0.1
+        ],
+        "distribution": "gaussian",
+        "operation": "scale",
+        "stiffness_distribution_params": [
+          1,
+          0.1
+        ]
+      }
+    },
+    "add_base_mass": {
+      "func": "isaaclab.envs.mdp.events.randomize_rigid_body_mass",
+      "interval_range_s": null,
+      "is_global_time": false,
+      "min_step_count_between_reset": 0,
+      "mode": "startup",
+      "params": {
+        "asset_cfg": {
+          "body_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "body_names": "base_link",
+          "fixed_tendon_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "fixed_tendon_names": null,
+          "joint_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "joint_names": null,
+          "name": "robot",
+          "object_collection_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "object_collection_names": null,
+          "preserve_order": false
+        },
+        "mass_distribution_params": [
+          -1,
+          3
+        ],
+        "operation": "add"
+      }
+    },
+    "add_hip_mass": {
+      "func": "isaaclab.envs.mdp.events.randomize_rigid_body_mass",
+      "interval_range_s": null,
+      "is_global_time": false,
+      "min_step_count_between_reset": 0,
+      "mode": "startup",
+      "params": {
+        "asset_cfg": {
+          "body_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "body_names": [
+            ".*hip_yaw_link",
+            ".*knee_link",
+            ".*ankle_roll_link"
+          ],
+          "fixed_tendon_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "fixed_tendon_names": null,
+          "joint_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "joint_names": null,
+          "name": "robot",
+          "object_collection_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "object_collection_names": null,
+          "preserve_order": false
+        },
+        "mass_distribution_params": [
+          -0.1,
+          0.1
+        ],
+        "operation": "add"
+      }
+    },
+    "add_waist_mass": {
+      "func": "isaaclab.envs.mdp.events.randomize_rigid_body_mass",
+      "interval_range_s": null,
+      "is_global_time": false,
+      "min_step_count_between_reset": 0,
+      "mode": "startup",
+      "params": {
+        "asset_cfg": {
+          "body_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "body_names": "waist_pitch_link",
+          "fixed_tendon_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "fixed_tendon_names": null,
+          "joint_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "joint_names": null,
+          "name": "robot",
+          "object_collection_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "object_collection_names": null,
+          "preserve_order": false
+        },
+        "mass_distribution_params": [
+          -2,
+          4
+        ],
+        "operation": "add"
+      }
+    },
+    "base_external_force_torque": {
+      "func": "isaaclab.envs.mdp.events.apply_external_force_torque",
+      "interval_range_s": [
+        5,
+        15
+      ],
+      "is_global_time": false,
+      "min_step_count_between_reset": 0,
+      "mode": "interval",
+      "params": {
+        "asset_cfg": {
+          "body_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "body_names": [
+            "base_link",
+            "waist_pitch_link"
+          ],
+          "fixed_tendon_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "fixed_tendon_names": null,
+          "joint_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "joint_names": null,
+          "name": "robot",
+          "object_collection_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "object_collection_names": null,
+          "preserve_order": false
+        },
+        "force_range": [
+          -5,
+          5
+        ],
+        "torque_range": [
+          -5,
+          5
+        ]
+      }
+    },
+    "physics_material": {
+      "func": "isaaclab.envs.mdp.events.randomize_rigid_body_material",
+      "interval_range_s": null,
+      "is_global_time": false,
+      "min_step_count_between_reset": 0,
+      "mode": "reset",
+      "params": {
+        "asset_cfg": {
+          "body_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "body_names": ".*",
+          "fixed_tendon_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "fixed_tendon_names": null,
+          "joint_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "joint_names": null,
+          "name": "robot",
+          "object_collection_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "object_collection_names": null,
+          "preserve_order": false
+        },
+        "dynamic_friction_range": [
+          0.1,
+          1.2
+        ],
+        "num_buckets": 64,
+        "restitution_range": [
+          0,
+          1
+        ],
+        "static_friction_range": [
+          0.2,
+          1.5
+        ]
+      }
+    },
+    "push_robot": {
+      "func": "isaaclab.envs.mdp.events.push_by_setting_velocity",
+      "interval_range_s": [
+        5,
+        15
+      ],
+      "is_global_time": false,
+      "min_step_count_between_reset": 0,
+      "mode": "interval",
+      "params": {
+        "asset_cfg": {
+          "body_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "body_names": "base_link",
+          "fixed_tendon_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "fixed_tendon_names": null,
+          "joint_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "joint_names": null,
+          "name": "robot",
+          "object_collection_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "object_collection_names": null,
+          "preserve_order": false
+        },
+        "velocity_range": {
+          "x": [
+            -2.5,
+            2.5
+          ],
+          "y": [
+            -0.5,
+            0.5
+          ]
+        }
+      }
+    },
+    "random_centroid": {
+      "func": "limx_rl_forge.tasks.locomotion.mdp.events.randomize_rigid_body_centroid",
+      "interval_range_s": null,
+      "is_global_time": false,
+      "min_step_count_between_reset": 0,
+      "mode": "startup",
+      "params": {
+        "asset_cfg": {
+          "body_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "body_names": "waist_pitch_link",
+          "fixed_tendon_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "fixed_tendon_names": null,
+          "joint_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "joint_names": null,
+          "name": "robot",
+          "object_collection_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "object_collection_names": null,
+          "preserve_order": false
+        },
+        "x_range": [
+          -0.1,
+          0.1
+        ],
+        "y_range": [
+          -0.08,
+          0.08
+        ],
+        "z_range": [
+          -0.1,
+          0.1
+        ]
+      }
+    },
+    "random_inertias": {
+      "func": "limx_rl_forge.tasks.locomotion.mdp.events.randomize_rigid_body_inertia",
+      "interval_range_s": null,
+      "is_global_time": false,
+      "min_step_count_between_reset": 0,
+      "mode": "startup",
+      "params": {
+        "asset_cfg": {
+          "body_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "body_names": [
+            "base_link",
+            "waist_pitch_link"
+          ],
+          "fixed_tendon_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "fixed_tendon_names": null,
+          "joint_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "joint_names": null,
+          "name": "robot",
+          "object_collection_ids": {
+            "slice_start": null,
+            "slice_step": null,
+            "slice_stop": null
+          },
+          "object_collection_names": null,
+          "preserve_order": false
+        },
+        "scale": [
+          0.9,
+          1.3
+        ]
+      }
+    },
+    "reset_base": {
+      "func": "isaaclab.envs.mdp.events.reset_root_state_uniform",
+      "interval_range_s": null,
+      "is_global_time": false,
+      "min_step_count_between_reset": 0,
+      "mode": "reset",
+      "params": {
+        "pose_range": {
+          "x": [
+            -0.5,
+            0.5
+          ],
+          "y": [
+            -0.5,
+            0.5
+          ],
+          "yaw": [
+            -3.14,
+            3.14
+          ]
+        },
+        "velocity_range": {
+          "pitch": [
+            -0.1,
+            0.1
+          ],
+          "roll": [
+            -0.1,
+            0.1
+          ],
+          "x": [
+            -0.1,
+            0.1
+          ],
+          "y": [
+            -0.1,
+            0.1
+          ],
+          "yaw": [
+            -0.1,
+            0.1
+          ],
+          "z": [
+            -0.1,
+            0.1
+          ]
+        }
+      }
+    },
+    "reset_robot_joints": {
+      "func": "isaaclab.envs.mdp.events.reset_joints_by_scale",
+      "interval_range_s": null,
+      "is_global_time": false,
+      "min_step_count_between_reset": 0,
+      "mode": "reset",
+      "params": {
+        "position_range": [
+          1,
+          1
+        ],
+        "velocity_range": [
+          0,
+          0
+        ]
+      }
+    }
+  },
+  "perturbation_pairing": "same captured config and seed, NOT guaranteed identical realized trajectories",
+  "runtime": "existing IsaacLab GPU image; no dependency installs",
+  "policy_control_sensing": "heading only; body velocity diagnostic only; no XY feedback",
+  "manifest_input_sha256": "3c17260db38b9895f5fdc1fd2ecd17b8cb2937e120b1e3d2176a915b7221e72b"
+}
