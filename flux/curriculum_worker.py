@@ -133,7 +133,7 @@ try:
         r.alg.learning_rate=5e-6;r.current_learning_iteration=START_ITERATION
         for k,v in r.alg.policy.state_dict().items():
             if not torch.equal(v.detach().cpu(),loaded['model_state_dict'][k]):raise RuntimeError('Resume policy mismatch')
-        install_update_guard(r.alg,event,phase)
+        install_update_guard(r.alg,event,phase,expected_learning_rate=5e-6)
         def context():
             return {'episode_step_before_action':env.episode_length_buf,
                     'curriculum_cohort':curriculum.cohort,'ramp_stop':curriculum.ramp_stop,

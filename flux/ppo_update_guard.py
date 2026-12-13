@@ -35,9 +35,16 @@ def gaussian_diagnostics(old_mu,old_std,new_mu,new_std,actions,old_log_prob,clip
             'post_update_entropy_sample':float(entropy.mean()),'diagnostic_states':old_mu.shape[0]}
 
 
-def install_update_guard(algorithm,event,phase):
+def install_update_guard(algorithm,event,phase,*,expected_learning_rate=1e-5):
+    if not math.isfinite(expected_learning_rate) or expected_learning_rate<=0:
+        raise ValueError('Expected fixed learning rate must be positive and finite')
+    def check_learning_rate():
+        if algorithm.learning_rate!=expected_learning_rate or any(g['lr']!=expected_learning_rate for g in algorithm.optimizer.param_groups):
+            raise RuntimeError('Fixed learning rate changed')
+    check_learning_rate()
     original=algorithm.update
     def guarded_update():
+        check_learning_rate()
         storage=algorithm.storage
         if storage.step!=storage.num_transitions_per_env:raise RuntimeError('Incomplete PPO rollout')
         n=storage.observations.shape[0]*storage.observations.shape[1]
@@ -56,7 +63,7 @@ def install_update_guard(algorithm,event,phase):
         event('ppo_update_guard_checked',training_phase=phase,kl_limit=KL_LIMIT,**values)
         if values['post_update_kl_sample_mean']>KL_LIMIT:raise RuntimeError('PPO post-update KL guard stopped continuation')
         if not all(math.isfinite(float(v)) for v in losses.values()):raise RuntimeError('Nonfinite PPO loss')
-        if algorithm.learning_rate!=1e-5 or any(g['lr']!=1e-5 for g in algorithm.optimizer.param_groups):raise RuntimeError('Fixed learning rate changed')
+        check_learning_rate()
         losses.update(values)
         return losses
     algorithm.update=guarded_update
