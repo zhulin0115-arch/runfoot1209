@@ -1,0 +1,13 @@
+{
+  "authorization_utc": "2026-12-13T12:44:46Z",
+  "max_tasks": 1,
+  "gpu_count": 1,
+  "gpu_class": "4090D24GB",
+  "max_seconds_from_submission": 300,
+  "ppo_updates": 0,
+  "automatic_retries": 0,
+  "main_changes": false,
+  "keep_original11432": true,
+  "minimum_billing_confirmation_waived": true,
+  "quality_evaluation": false
+}
