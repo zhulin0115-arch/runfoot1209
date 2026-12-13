@@ -37,6 +37,7 @@ import feet_safety as safety
 from command_curriculum import CommandCurriculum,START_ITERATION,MAX_UPDATES,SMOKE_UPDATES,RESUME_SHA256,TRAIN_SEED,KP
 from ppo_update_guard import install_update_guard,same_state
 from rollout_integrity import install_rollout_integrity
+from reward_diagnostics import install_reward_diagnostics
 from straight_line_evaluation import evaluate_straight
 from transition_evaluation import evaluate_transitions
 diagnostics.torch=torch;torch.set_num_threads(4)
@@ -96,6 +97,7 @@ try:
     loaded=torch.load(checkpoint,map_location='cpu',weights_only=True)
     if loaded['iter']!=START_ITERATION or not loaded.get('optimizer_state_dict'):raise RuntimeError('Resume state missing')
     curriculum=CommandCurriculum(env,robot,event)
+    reward_probe=install_reward_diagnostics(wrapped,env,curriculum,event)
     class BudgetStop(Exception):pass
     class TrialRunner(OnPolicyRunner):
         def save(self,path,infos=None):
@@ -115,12 +117,15 @@ try:
             if locs['rewbuffer']:row['mean_episode_reward']=float(sum(locs['rewbuffer'])/len(locs['rewbuffer']))
             if locs['lenbuffer']:row['mean_episode_length']=float(sum(locs['lenbuffer'])/len(locs['lenbuffer']))
             event('training_update_completed',**row)
+            if self.completed%10==0 or (self.phase=='smoke' and self.completed==SMOKE_UPDATES):
+                reward_probe.safe_flush(self.completed)
             if self.phase=='formal' and self.completed%10==0:
                 verified_save(self,OUT/f'progress_{self.current_learning_iteration}.pt',{'provisional':True,'quality_evaluated':False})
             if time.time()>=self.train_deadline:
                 if self.phase=='smoke':raise RuntimeError('Smoke exceeded time budget')
                 raise BudgetStop()
     def make_runner(phase):
+        reward_probe.active=False
         train_cfg=agent.to_dict();train_cfg.update(logger='tensorboard',save_interval=50,device='cuda:0',empirical_normalization=False)
         train_cfg['algorithm'].update(learning_rate=5e-6,schedule='fixed')
         r=TrialRunner(wrapped,train_cfg,log_dir=str(OUT/phase),device='cuda:0')
@@ -143,6 +148,7 @@ try:
                     'root_ang_vel_b_before_action':robot.data.root_ang_vel_b}
         install_rollout_integrity(r.alg,event,phase,OUT,snapshot=True,context=context)
         torch.manual_seed(TRAIN_SEED);env.seed(TRAIN_SEED);curriculum.reset_tracking();wrapped.reset();curriculum.update()
+        reward_probe.begin(phase)
         event('checkpoint_loaded',training_phase=phase,iteration=START_ITERATION,sha256=RESUME_SHA256,learning_rate=5e-6,optimizer_loaded=True)
         return r
     def verified_save(r,path,infos):
@@ -192,6 +198,8 @@ try:
     candidate={k:v.detach().cpu().clone() for k,v in runner.alg.policy.state_dict().items()}
     if not any(not torch.equal(candidate[k],v) for k,v in loaded['model_state_dict'].items()):raise RuntimeError('No learned parameter change')
     event('training_completed',updates=runner.completed,**final_receipt,**coverage)
+    reward_probe.safe_flush(runner.completed,final=True)
+    reward_probe.active=False
     curriculum.enabled=False
     # Evaluation horizon only; original training horizon remains20s above.
     env.cfg.episode_length_s=45.;wrapped.max_episode_length=env.max_episode_length
@@ -210,6 +218,7 @@ try:
     result={'completed':True,'training_updates':runner.completed,'smoke_updates':2,'seed':TRAIN_SEED,'evaluation_seed':4243,
             'speed_rows':speeds,'transition_results':transitions,'input_unchanged':True,'hardware_validated':False,
             'candidate_receipt':final_receipt,'snapshot_enabled':True,
+            'training_diagnostics':reward_probe.safe_export(),
             'diagnostic_files':{p.name:p.read_bytes() for p in OUT.glob('*_diagnostic.pt')},
             'trajectory_bundles_gzip':{r['trajectory_file']:(OUT/r['trajectory_file']).read_bytes() for r in speeds}}
     torch.save(result,OUT/'curriculum_result.pt')

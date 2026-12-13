@@ -1,0 +1,25 @@
+....................
+----------------------------------------------------------------------
+Ran 20 tests in 3.708s
+
+OK
+Actor MLP: Sequential(
+  (0): Linear(in_features=10, out_features=8, bias=True)
+  (1): ELU(alpha=1.0)
+  (2): Linear(in_features=8, out_features=2, bias=True)
+)
+Critic MLP: Sequential(
+  (0): Linear(in_features=3, out_features=8, bias=True)
+  (1): ELU(alpha=1.0)
+  (2): Linear(in_features=8, out_features=1, bias=True)
+)
+Actor MLP: Sequential(
+  (0): Linear(in_features=10, out_features=8, bias=True)
+  (1): ELU(alpha=1.0)
+  (2): Linear(in_features=8, out_features=2, bias=True)
+)
+Critic MLP: Sequential(
+  (0): Linear(in_features=3, out_features=8, bias=True)
+  (1): ELU(alpha=1.0)
+  (2): Linear(in_features=8, out_features=1, bias=True)
+)

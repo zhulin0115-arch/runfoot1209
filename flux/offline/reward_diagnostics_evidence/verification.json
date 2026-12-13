@@ -1,0 +1,52 @@
+{
+  "base_task": "TASK_20261213_157",
+  "base_commit": "635cd497dd4e959a4e98f0a40c3e6793fe187a8e",
+  "authorization": "diagnostic code and CPU tests only; no GPU",
+  "suites": [
+    {
+      "script": "test_reward_diagnostics.py",
+      "log": "tests.log",
+      "tests": 20,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "script": "test_low_lr_guardfix.py",
+      "log": "guard-snapshot-tests.log",
+      "tests": 14,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "script": "test_robustness_evaluation.py",
+      "log": "evaluator-tests.log",
+      "tests": 118,
+      "exit_code": 0,
+      "passed": true
+    }
+  ],
+  "total_tests": 152,
+  "all_passed": true,
+  "changed_files": [
+    "flux/curriculum_worker.py"
+  ],
+  "new_files": [
+    "flux/REWARD_DIAGNOSTICS.md",
+    "flux/reward_diagnostics.py"
+  ],
+  "sha256": {
+    "flux/curriculum_worker.py": "e51e0f1591e0528e07db1d4a225f946b45f6c0f5a024220dbb74826974dfe7ce",
+    "flux/REWARD_DIAGNOSTICS.md": "1dc3fe05139942ca9cc431d1fbf0f3e9426bc0c30fe44b6d9ec841f45b003e00",
+    "flux/reward_diagnostics.py": "2e4cc08960bc847bef67db465988c9e923a8d7377b4dcc2fc99cc91f2615c149"
+  },
+  "test_source_sha256": "e2b3eee330788d35e8886e271dc264b1ece6a4a6599c0ac0e11bdfd3a25a8692",
+  "patch_sha256": "47fdc8af504516895cf6b89bb81c6baad944542d0affdfbe76b5ce44bda575e7",
+  "cpu_ppo_comparison": "two actual vendor PPO updates, extracted native wrapper, fake managers; bitwise equal",
+  "remote_changes_made": false,
+  "gpu_submitted": false,
+  "limitations": [
+    "No IsaacLab physics or CUDA execution",
+    "No full-checkpoint GPU comparison",
+    "No GPU performance or wall-clock budget-neutrality guarantee"
+  ]
+}
