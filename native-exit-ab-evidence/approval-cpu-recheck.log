@@ -1,0 +1,39 @@
+test_a_has_90s_cap_and_b_reserves_15s (test_ab_compare.CompareTests.test_a_has_90s_cap_and_b_reserves_15s) ... ok
+test_b_requires_inputs_before_importing_any_native_module (test_ab_compare.CompareTests.test_b_requires_inputs_before_importing_any_native_module) ... ok
+test_b_uses_original_strict_v11_completion_validator (test_ab_compare.CompareTests.test_b_uses_original_strict_v11_completion_validator) ... ok
+test_both_fixture_successes_collected (test_ab_compare.CompareTests.test_both_fixture_successes_collected) ... ok
+test_child_never_runs_without_execution_switch (test_ab_compare.CompareTests.test_child_never_runs_without_execution_switch) ... ok
+test_child_setup_error_preserved_without_retry (test_ab_compare.CompareTests.test_child_setup_error_preserved_without_retry) ... ok
+test_elapsed_a_prevents_b_when_budget_exhausted (test_ab_compare.CompareTests.test_elapsed_a_prevents_b_when_budget_exhausted) ... ok
+test_failure_receipt_wins (test_ab_compare.CompareTests.test_failure_receipt_wins) ... ok
+test_fast_shutdown_unknown_true_or_numeric_zero_rejected (test_ab_compare.CompareTests.test_fast_shutdown_unknown_true_or_numeric_zero_rejected) ... ok
+test_fault_excerpt_bounded_and_missing_explicit (test_ab_compare.CompareTests.test_fault_excerpt_bounded_and_missing_explicit) ... ok
+test_first_failure_still_collects_distinct_second_not_retry (test_ab_compare.CompareTests.test_first_failure_still_collects_distinct_second_not_retry) ... ok
+test_instrumentation_keeps_return_code_and_close_order (test_ab_compare.CompareTests.test_instrumentation_keeps_return_code_and_close_order) ... ok
+test_insufficient_budget_starts_no_child (test_ab_compare.CompareTests.test_insufficient_budget_starts_no_child) ... ok
+test_invalid_deadlines_rejected (test_ab_compare.CompareTests.test_invalid_deadlines_rejected) ... ok
+test_minimal_control_must_not_claim_robot_or_policy_load (test_ab_compare.CompareTests.test_minimal_control_must_not_claim_robot_or_policy_load) ... ok
+test_minimal_path_has_no_explicit_robot_policy_imports (test_ab_compare.CompareTests.test_minimal_path_has_no_explicit_robot_policy_imports) ... ok
+test_missing_atexit_marker_rejected_even_with_zero_process_exit (test_ab_compare.CompareTests.test_missing_atexit_marker_rejected_even_with_zero_process_exit) ... ok
+test_missing_close_return_rejected (test_ab_compare.CompareTests.test_missing_close_return_rejected) ... ok
+test_missing_receipts_reject_zero_exit (test_ab_compare.CompareTests.test_missing_receipts_reject_zero_exit) ... ok
+test_negative11_is_not_normalized_even_with_receipts (test_ab_compare.CompareTests.test_negative11_is_not_normalized_even_with_receipts) ... ok
+test_no_quality_or_training_claim (test_ab_compare.CompareTests.test_no_quality_or_training_claim) ... ok
+test_nonzero_exit_rejected_even_with_all_success_receipts (test_ab_compare.CompareTests.test_nonzero_exit_rejected_even_with_all_success_receipts) ... ok
+test_nonzero_worker_return_marker_rejected (test_ab_compare.CompareTests.test_nonzero_worker_return_marker_rejected) ... ok
+test_original_package_bytes_match_published_manifest (test_ab_compare.CompareTests.test_original_package_bytes_match_published_manifest) ... ok
+test_parent_never_runs_without_execution_switch (test_ab_compare.CompareTests.test_parent_never_runs_without_execution_switch) ... ok
+test_probe_atexit_marker_is_real_but_not_clean_exit_proof (test_ab_compare.CompareTests.test_probe_atexit_marker_is_real_but_not_clean_exit_proof) ... ok
+test_reordered_cases_rejected (test_ab_compare.CompareTests.test_reordered_cases_rejected) ... ok
+test_reuse_of_existing_output_refused (test_ab_compare.CompareTests.test_reuse_of_existing_output_refused) ... ok
+test_reversed_exit_markers_rejected (test_ab_compare.CompareTests.test_reversed_exit_markers_rejected) ... ok
+test_second_failure_cannot_pass (test_ab_compare.CompareTests.test_second_failure_cannot_pass) ... ok
+test_timeout_stops_only_owned_cpu_child (test_ab_compare.CompareTests.test_timeout_stops_only_owned_cpu_child) ... ok
+test_valid_minimal_receipts_and_real_zero_exit (test_ab_compare.CompareTests.test_valid_minimal_receipts_and_real_zero_exit) ... ok
+test_wrong_case_marker_rejected (test_ab_compare.CompareTests.test_wrong_case_marker_rejected) ... ok
+test_wrong_child_identity_rejected (test_ab_compare.CompareTests.test_wrong_child_identity_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 34 tests in 0.451s
+
+OK

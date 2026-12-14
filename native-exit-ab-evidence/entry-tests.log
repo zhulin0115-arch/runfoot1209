@@ -1,0 +1,11 @@
+test_changed_diagnostic_source_aborts (test_native_exit_ab_entry.EntryTests.test_changed_diagnostic_source_aborts) ... ok
+test_commit_mismatch_aborts (test_native_exit_ab_entry.EntryTests.test_commit_mismatch_aborts) ... ok
+test_duplicate_checkpoint_aborts (test_native_exit_ab_entry.EntryTests.test_duplicate_checkpoint_aborts) ... ok
+test_exact_baseline_task_and_diagnostic_nonzero_preserved (test_native_exit_ab_entry.EntryTests.test_exact_baseline_task_and_diagnostic_nonzero_preserved) ... ok
+test_expired_nan_and_extended_deadlines_abort_before_git (test_native_exit_ab_entry.EntryTests.test_expired_nan_and_extended_deadlines_abort_before_git) ... ok
+test_invalid_task_identity_aborts (test_native_exit_ab_entry.EntryTests.test_invalid_task_identity_aborts) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.021s
+
+OK
